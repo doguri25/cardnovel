@@ -185,5 +185,7 @@ export async function openBible(app: App): Promise<void> {
       });
     },
     onClose: () => ctl?.abort(),
+    // Esc, a click outside and Ctrl+K ask about unsaved entries too, like the X
+    onDismiss: tryClose,
   });
 }

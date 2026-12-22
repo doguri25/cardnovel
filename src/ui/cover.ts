@@ -69,7 +69,8 @@ export async function openCandidates(app: App, index: number, refs: () => CardRe
     <div class="cand-grid" id="candSlots"></div>`,
   {
     size: 'wide',
-    onClose: () => ctl.abort(),
+    // a candidate still drawing when the window closes has nowhere to show
+    onClose: () => { ctl.abort(); box = null; },
     wire: (b, close) => {
       box = b;
       b.querySelector('[data-a="close"]')!.addEventListener('click', close);

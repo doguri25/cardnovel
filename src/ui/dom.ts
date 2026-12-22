@@ -39,12 +39,18 @@ export function setStatus(el: HTMLElement, msg: string, kind: '' | 'busy' | 'err
 
 type Closer = () => void;
 let closeCurrent: Closer | null = null;
+/** the open dialog's `onDismiss`, if it has one */
+let dismissCurrent: (() => unknown) | null = null;
 
 /** Opens the shared modal with the given HTML; `wire` attaches handlers. Returns a function that closes it. */
 /** `top`: the dialog's top stays put and only its bottom grows or shrinks (for dialogs whose tabs change the height). */
-export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?: boolean; wire?: (box: HTMLElement, close: Closer) => void; onClose?: () => void } = {}): Closer {
+/** `onDismiss`: runs instead of closing at once on Esc, a click outside and Ctrl+K (a dialog with unsaved work asks first, then closes itself). */
+export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?: boolean; wire?: (box: HTMLElement, close: Closer) => void; onClose?: () => void; onDismiss?: () => unknown } = {}): Closer {
   closeCurrent?.();
-  const modal = $('modal'), box = $('modalBox');
+  // a fresh box for every dialog: handlers a dialog put on its box go away with it,
+  // and work that finishes after it closed lands in a box nobody sees, not in the dialog open now
+  const modal = $('modal'), old = $('modalBox'), box = old.cloneNode(false) as HTMLElement;
+  old.replaceWith(box);
   const opener = document.activeElement as HTMLElement | null;
   box.className = 'box' + (opts.size ? ' ' + opts.size : '');
   modal.classList.toggle('at-top', !!opts.top);
@@ -55,8 +61,9 @@ export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?
   if (heading) { heading.id = heading.id || 'modalTitle'; box.setAttribute('aria-labelledby', heading.id); } else box.removeAttribute('aria-labelledby');
   modal.hidden = false;
   const focusables = () => Array.from(box.querySelectorAll<HTMLElement>('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter((el) => el.offsetParent !== null);
+  const dismiss = () => { if (opts.onDismiss) void opts.onDismiss(); else close(); };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') { close(); return; }
+    if (e.key === 'Escape') { dismiss(); return; }
     if (e.key !== 'Tab') return;
     // keep Tab inside the dialog
     const f = focusables();
@@ -72,7 +79,7 @@ export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?
   const onBackdrop = (e: MouseEvent) => {
     const fromBackdrop = pressedBackdrop;
     pressedBackdrop = false;
-    if (e.target === modal && fromBackdrop) close();
+    if (e.target === modal && fromBackdrop) dismiss();
   };
   const close: Closer = () => {
     modal.hidden = true;
@@ -81,7 +88,7 @@ export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?
     document.removeEventListener('keydown', onKey);
     modal.removeEventListener('pointerdown', onPress);
     modal.removeEventListener('click', onBackdrop);
-    if (closeCurrent === close) closeCurrent = null;
+    if (closeCurrent === close) { closeCurrent = null; dismissCurrent = null; }
     opts.onClose?.();
     // back to where the writer was, unless another dialog opened meanwhile
     if (!closeCurrent && opener && document.contains(opener)) { try { opener.focus({ preventScroll: true }); } catch { /* fine */ } }
@@ -90,10 +97,17 @@ export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?
   modal.addEventListener('pointerdown', onPress);
   modal.addEventListener('click', onBackdrop);
   closeCurrent = close;
+  dismissCurrent = opts.onDismiss ?? null;
   opts.wire?.(box, close);
   const auto = box.querySelector<HTMLElement>('[autofocus]');
   if (auto) auto.focus(); else if (!box.contains(document.activeElement)) { box.tabIndex = -1; box.focus({ preventScroll: true }); }
   return close;
+}
+
+/** Closes the open dialog the way Esc does, so one with unsaved work asks first; resolves once it has. */
+export async function dismissModal(): Promise<void> {
+  if (dismissCurrent) await dismissCurrent();
+  else closeCurrent?.();
 }
 
 export function confirmBox(msg: string, opts: { ok?: string; cancel?: string; detail?: string[] } = {}): Promise<boolean> {

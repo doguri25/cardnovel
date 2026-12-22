@@ -197,7 +197,8 @@ export function openGeminiHelper(app: App, deps: GeminiDeps): void {
   openModal('', {
     size: 'wide',
     top: true,
-    onClose: () => { open = false; endReview(); document.removeEventListener('paste', onPaste, true); },
+    // 연출 정리 or 「카드에 넣기」 finishing after the helper closed paints nothing (paint and status need a box)
+    onClose: () => { open = false; box = null; endReview(); document.removeEventListener('paste', onPaste, true); },
     wire: (b, close) => {
       box = b;
       document.addEventListener('paste', onPaste, true);
