@@ -24,7 +24,8 @@ vi.mock('../src/ai/providers', async (orig) => {
 });
 vi.mock('../src/ui/dom', async (orig) => {
   const m = await orig<typeof import('../src/ui/dom')>();
-  return { ...m, confirmBox: async () => (hooks.confirm ? hooks.confirm() : true) };
+  // the 설정집 asks with askBox (null = closed without an answer): answered the same way as confirmBox here
+  return { ...m, confirmBox: async () => (hooks.confirm ? hooks.confirm() : true), askBox: async () => (hooks.confirm ? hooks.confirm() : true) };
 });
 
 // longer than until()'s own limit, so a test that waits in vain ends (and puts its AI stand-ins back) before the next one starts
