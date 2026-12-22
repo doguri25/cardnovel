@@ -385,12 +385,13 @@ async function makeRefSheet() {
   if (work.style.refImage && !(await confirmBox('지금 기준 그림을 새로 바꿀까요? 이미 그린 카드는 그대로예요.', { ok: '다시 만들기' }))) return;
   artBusy.add('ref'); renderRefBox();
   setStatus($('artStatus'), '인물 기준 그림을 그리는 중…', 'busy');
+  // the work it is for: another work (or another copy of this one) may be opened while it is drawn
+  const w = work;
   try {
-    work.style.refImage = await drawCharacterSheet(work, ai);
-    save();
-    setStatus($('artStatus'), '인물 기준 그림을 넣었어요. 이제부터 그리는 카드는 이 생김새를 따라요.');
+    const ref = await drawCharacterSheet(w, ai);
+    if (await changeWork(w, (t) => { t.style.refImage = ref; })) setStatus($('artStatus'), '인물 기준 그림을 넣었어요. 이제부터 그리는 카드는 이 생김새를 따라요.');
   } catch (e) {
-    setStatus($('artStatus'), aiMessage(e), 'error');
+    if (work.id === w.id) setStatus($('artStatus'), aiMessage(e), 'error');
   } finally {
     artBusy.delete('ref'); renderRefBox();
   }
@@ -671,11 +672,15 @@ async function onCardAction(act: string, i: number) {
   } else if (act === 'cands') {
     const p = work.imageAI.provider as 'gemini' | 'openai' | 'claude' | 'canvaai';
     const w0 = work, id = card.id;
-    await ensureScenes([i]);
-    // the card may have moved, or another work opened, while its scene was written
-    const at = work === w0 ? work.cards.findIndex((c) => c.id === id) : -1;
-    if (at < 0) return;
-    await openCandidates(app, at, () => cardRefs(at), IMG_NAME[p], p === 'canvaai' ? null : settings.prices[p] ?? 0, () => refreshCardRow(w0, id));
+    // the scene is written once the writer said yes to the cost, with the card marked busy meanwhile
+    const prepare = async () => {
+      const k = w0.cards.findIndex((c) => c.id === id);
+      artBusy.add(id); refreshCardRow(w0, id);
+      try { if (k >= 0) await ensureScenes([k], undefined, w0); } finally { artBusy.delete(id); refreshCardRow(w0, id); }
+      // the card may have moved, or another work opened, while its scene was written
+      return work === w0 ? work.cards.findIndex((c) => c.id === id) : -1;
+    };
+    await openCandidates(app, i, () => cardRefs(i, w0), IMG_NAME[p], p === 'canvaai' ? null : settings.prices[p] ?? 0, () => refreshCardRow(w0, id), prepare);
   } else if (act === 'rewrite') {
     await rewrite(i);
   }
@@ -738,8 +743,7 @@ async function rewrite(i: number) {
 
 /* ================= pictures ================= */
 /** Pictures sent along with a card's request: the character sheet first, then the cover (for the other cards). */
-function cardRefs(i: number, w: Work = work): CardRefs | null {
-  const p = w.imageAI.provider;
+function cardRefs(i: number, w: Work = work, p: ImageProvider = w.imageAI.provider): CardRefs | null {
   if (p !== 'gemini' && p !== 'openai') return null;
   const chars = w.style.refImage ? dataUrlParts(w.style.refImage) : null;
   const cover = i !== 0 && w.cards[0].img ? dataUrlParts(w.cards[0].img) : null;
@@ -789,9 +793,9 @@ const setPicture = (c: Card, out: { img?: string; svg?: string }, source: ImageP
 };
 
 /** Draws card i of `w` (the open work when asked). The picture goes to that card even if it moved or another work was opened meanwhile. */
-/** `onlyIf`: put the picture only on a card that still passes it (「모든 그림 그리기」 leaves a picture placed meanwhile). */
-async function drawOne(i: number, signal?: AbortSignal, quiet = false, w: Work = work, onlyIf?: (c: Card) => boolean): Promise<boolean> {
-  const ai = imageAI();
+/** `onlyIf`: put the picture only on a card that still passes it (「모든 그림 그리기」 leaves a picture placed meanwhile).
+ *  `ai`: the picture AI to draw with (「모든 그림 그리기」 keeps the one the writer said yes to, even if it is changed meanwhile). */
+async function drawOne(i: number, signal?: AbortSignal, quiet = false, w: Work = work, onlyIf?: (c: Card) => boolean, ai: ImageAI | null = imageAI()): Promise<boolean> {
   const card = w.cards[i];
   if (!ai) {
     toast(`${IMG_NAME[work.imageAI.provider]} 키를 먼저 넣어 주세요.`);
@@ -804,16 +808,22 @@ async function drawOne(i: number, signal?: AbortSignal, quiet = false, w: Work =
   // where the card is now: it can be moved while its scene is written or its picture drawn
   const at = () => w.cards.indexOf(card);
   const here = () => work.id === w.id;
+  // a picture the writer puts on the card while this one is drawn stays (the one it had is still replaced)
+  const startSrc = srcOf(card) ?? '';
+  const keep = onlyIf ?? ((c: Card) => { const now = srcOf(c) ?? ''; return !now || now === startSrc; });
   try {
     if (!quiet) {
       await ensureScenes([i], signal, w);
       if (here()) setStatus($('artStatus'), `${at() + 1}번 카드 그림을 그리는 중…`, 'busy');
     }
     if (at() < 0) return false;
-    const out = await drawCard(w, at(), ai, cardRefs(at(), w), signal);
+    const out = await drawCard(w, at(), ai, cardRefs(at(), w, ai.provider), signal);
     let placed = false;
-    await changeCards(w, (find) => { const c = find(card.id); if (c && (!onlyIf || onlyIf(c))) { setPicture(c, out, ai.provider); placed = true; } });
-    if (!quiet && here()) setStatus($('artStatus'), `${work.cards.findIndex((c) => c.id === card.id) + 1}번 카드 그림을 넣었어요.${usageNote()}`);
+    await changeCards(w, (find) => { const c = find(card.id); if (c && keep(c)) { setPicture(c, out, ai.provider); placed = true; } });
+    if (!quiet && here()) {
+      const n = work.cards.findIndex((c) => c.id === card.id) + 1;
+      setStatus($('artStatus'), placed ? `${n}번 카드 그림을 넣었어요.${usageNote()}` : `${n}번 카드에는 그리는 동안 직접 넣은 그림이 있어 그대로 두었어요.`);
+    }
     return placed;
   } catch (e) {
     if (!quiet) artError(e);
@@ -873,7 +883,8 @@ async function ensureScenes(indices: number[], signal?: AbortSignal, w: Work = w
   const stale = indices.filter((i) => { const c = w.cards[i]; return sceneStale(c) && !!(c.text.trim() || c.title.trim()); });
   const ai = textAI();
   if (!stale.length || !ai || !online()) return;
-  setStatus($('artStatus'), `글이 바뀐 카드 ${stale.length}장의 그림 장면을 먼저 다시 쓰는 중…`, 'busy');
+  const line = `글이 바뀐 카드 ${stale.length}장의 그림 장면을 먼저 다시 쓰는 중…`;
+  setStatus($('artStatus'), line, 'busy');
   const ids = stale.map((i) => w.cards[i].id);
   // the scenes as sent: a copy whose scene the writer typed meanwhile keeps theirs
   const sent = new Map(stale.map((i) => [w.cards[i].id, w.cards[i].scene]));
@@ -889,6 +900,9 @@ async function ensureScenes(indices: number[], signal?: AbortSignal, w: Work = w
   } catch (e) {
     if (signal?.aborted) throw e;
     // the pictures can still be drawn from the scenes there are
+  } finally {
+    // not left spinning when no drawing line follows (「후보」)
+    if ($('artStatus').textContent === line) setStatus($('artStatus'), '');
   }
 }
 /** After drawing with Canva AI: how much of the allowance is used, or that Canva did not say. */
@@ -982,7 +996,7 @@ async function drawAll() {
   const one = async (id: string) => {
     const i = w0.cards.findIndex((c) => c.id === id);
     if (i < 0 || !unchanged(w0.cards[i])) { status(); return; }
-    try { if (await drawOne(i, signal, true, w0, unchanged)) done++; } catch (e) {
+    try { if (await drawOne(i, signal, true, w0, unchanged, ai)) done++; } catch (e) {
       failed++;
       if (e instanceof AiError && ['rate_limited', 'invalid_key', 'no_key', 'cancelled', 'forbidden'].includes(e.code)) stop = e;
       if (e instanceof CanvaError && CANVA_STOP.includes(e.code)) stop = e;
@@ -1017,11 +1031,11 @@ async function onUpload(file: File) {
   uploadTarget = null;
   if (i === null || !file) return;
   if (!file.type.startsWith('image/')) { toast('이미지 파일을 골라 주세요.'); return; }
+  const w = work; // the work it was chosen for
   const url = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(file); });
   if (i === -1) {
-    work.style.refImage = await shrinkImage(url, 1280);
-    save(); renderRefBox();
-    toast('인물 기준 그림을 넣었어요.');
+    const ref = await shrinkImage(url, 1280);
+    if (await changeWork(w, (t) => { t.style.refImage = ref; })) { renderRefBox(); toast('인물 기준 그림을 넣었어요.'); }
     return;
   }
   await setCardPicture(i, url, work.imageAI.provider === 'canva' ? 'canva' : 'upload');
@@ -1086,7 +1100,10 @@ const geminiDeps: GeminiDeps = {
   needsDirection: () => !!textAI() && needsDirection(work),
   direct: () => runDirect(),
   setPicture: (i, url) => setCardPicture(i, url, 'gemini-app'),
-  setRef: async (url) => { work.style.refImage = await shrinkImage(url, 1280); save(); renderRefBox(); },
+  setRef: async (url) => {
+    const w = work, ref = await shrinkImage(url, 1280);
+    if (await changeWork(w, (t) => { t.style.refImage = ref; })) renderRefBox();
+  },
 };
 
 /* ================= compose ================= */
@@ -1230,7 +1247,9 @@ async function renderPreview() {
     if (sc.height !== H) sc.height = H;
     document.documentElement.style.setProperty('--card-ar', `1080 / ${H}`);
     await ensureFonts(work);
-    await renderCard(sc.getContext('2d')!, work, current);
+    // the card the stage shows: another card can be picked while the thumbnails below are drawn
+    const shown = current;
+    await renderCard(sc.getContext('2d')!, work, shown);
     $('pagerText').textContent = `${current + 1} / ${TOTAL_CARDS}`;
     $('mPagerText').textContent = `${current + 1} / ${TOTAL_CARDS}`;
     paintMini();
@@ -1252,7 +1271,7 @@ async function renderPreview() {
       const sig = cardSig(work, i, look);
       if (thumbSigs[i] === sig && tc.height === th) continue;
       if (tc.height !== th) tc.height = th;
-      if (i === current) octx.drawImage(sc, 0, 0); else await renderCard(octx, work, i);
+      if (i === shown) octx.drawImage(sc, 0, 0); else await renderCard(octx, work, i);
       const x = tc.getContext('2d')!;
       x.clearRect(0, 0, tc.width, tc.height);
       x.drawImage(off, 0, 0, W, H, 0, 0, tc.width, tc.height);
@@ -2102,7 +2121,8 @@ async function goCanvaLogin() {
 }
 
 async function openInCanva(i: number) {
-  const card = work.cards[i];
+  // the work and card it is for: the card can be moved, or another work opened, while the design is made
+  const w0 = work, card = w0.cards[i];
   // open the tab now, while the click still counts, so the browser does not block it as a pop-up
   const tab = window.open('', '_blank');
   try { tab?.document.write('<p style="font:16px sans-serif;padding:24px">Canva 디자인을 준비하는 중…</p>'); } catch { /* cosmetic */ }
@@ -2112,14 +2132,13 @@ async function openInCanva(i: number) {
   setStatus(st, `${i + 1}번 카드를 Canva로 보내는 중…`, 'busy');
   try {
     const w = W;
-    const h = artHeight(work, card);
+    const h = artHeight(w0, card);
     const src = srcOf(card);
     const image = src ? await pictureForCanva(src, w, h, card.imgPos) : undefined;
-    const r = await createDesign({ width: w, height: h, title: `${workTitle(work)} ${String(i + 1).padStart(2, '0')}`, image, state: canvaState(work.id, card.id) });
-    card.canvaDesignId = r.designId;
-    save();
+    const r = await createDesign({ width: w, height: h, title: `${workTitle(w0)} ${String(i + 1).padStart(2, '0')}`, image, state: canvaState(w0.id, card.id) });
+    await changeCards(w0, (find) => { const c = find(card.id); if (c) c.canvaDesignId = r.designId; });
     if (tab && !tab.closed) tab.location.href = r.editUrl; else window.open(r.editUrl, '_blank');
-    setStatus(st, `${i + 1}번 카드가 Canva 새 탭에서 열렸어요. 다 그리면 Canva 왼쪽 위의 돌아가기(Return) 버튼을 누르세요.`);
+    if (work.id === w0.id) setStatus(st, `${work.cards.findIndex((c) => c.id === card.id) + 1}번 카드가 Canva 새 탭에서 열렸어요. 다 그리면 Canva 왼쪽 위의 돌아가기(Return) 버튼을 누르세요.`);
   } catch (e) {
     tab?.close();
     if (e instanceof CanvaError && e.code === 'not_connected') {
@@ -2127,36 +2146,44 @@ async function openInCanva(i: number) {
       await goCanvaLogin();
       return;
     }
-    setStatus(st, canvaMessage(e), 'error');
+    if (work.id === w0.id) setStatus(st, canvaMessage(e), 'error');
   } finally {
     artBusy.delete(card.id);
-    refreshRow(i);
+    refreshCardRow(w0, card.id);
   }
 }
 
 async function importFromCanva(i: number, designId: string) {
-  const card = work.cards[i];
+  // the work and card it is for: the card can be moved, or another work opened, while the picture is exported
+  const w0 = work, card = w0.cards[i];
   const st = $('artStatus');
   artBusy.add(card.id);
   refreshRow(i);
   setStatus(st, `${i + 1}번 카드 그림을 Canva에서 가져오는 중…`, 'busy');
   try {
     const url = await exportDesign(designId);
-    delete card.svg;
-    card.img = await shrinkImage(url);
-    card.imgSource = 'canva';
-    card.imgPos = 'center';
-    card.canvaDesignId = designId;
-    save();
-    broadcast({ type: 'canva-image', workId: work.id, cardId: card.id, img: card.img });
-    setStatus(st, `${i + 1}번 카드에 Canva 그림을 넣었어요.`);
-    toast(`${i + 1}번 카드에 Canva 그림을 넣었어요.`);
+    const img = await shrinkImage(url);
+    const here = await changeWork(w0, (t) => {
+      const c = t.cards.find((k) => k.id === card.id);
+      if (!c) return;
+      delete c.svg;
+      c.img = img;
+      c.imgSource = 'canva';
+      c.imgPos = 'center';
+      c.canvaDesignId = designId;
+    });
+    broadcast({ type: 'canva-image', workId: w0.id, cardId: card.id, img });
+    if (here) {
+      const n = work.cards.findIndex((c) => c.id === card.id) + 1;
+      setStatus(st, `${n}번 카드에 Canva 그림을 넣었어요.`);
+      toast(`${n}번 카드에 Canva 그림을 넣었어요.`);
+    }
   } catch (e) {
     if (e instanceof CanvaError && e.code === 'not_connected') { setStatus(st, 'Canva 연결이 필요해요. 연결 화면으로 이동해요…'); await goCanvaLogin(); return; }
-    setStatus(st, canvaMessage(e), 'error');
+    if (work.id === w0.id) setStatus(st, canvaMessage(e), 'error');
   } finally {
     artBusy.delete(card.id);
-    refreshRow(i);
+    refreshCardRow(w0, card.id);
     scheduleRender();
   }
 }
