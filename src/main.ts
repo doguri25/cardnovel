@@ -15,7 +15,7 @@ import { FOLDER_NAME } from './drive';
 import { daysLeft, dropFromTrash, filterWorks, LIB_SORT_NAME, listTrash, moveToTrash, purgeTrash, takeFromTrash, TRASH_DAYS, type LibSort } from './library';
 import { FONT_CHOICES, THEMES, ratioOf, type RatioKey, type ThemeKey } from './themes';
 import { captionText, cardFileName, download, fileBase, renderAll as renderAllFiles, renderToBlob, shareCards, zipAll, type ImgFormat } from './export';
-import { $, confirmBox, esc, fmtDate, fmtTime, openModal, promptBox, setStatus, toast } from './ui/dom';
+import { $, confirmBox, dismissModal, esc, fmtDate, fmtTime, openModal, promptBox, setStatus, toast } from './ui/dom';
 import type { App } from './app';
 import { renderReview, wireReview } from './ui/review';
 import { renderProof, wireProof } from './ui/proof';
@@ -1877,7 +1877,8 @@ function wire() {
     }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault();
-      if (!document.getElementById('palInput')) openPalette(paletteCommands);
+      // a dialog with unsaved work (설정집) asks first; the quick run opens once it is closed
+      if (!document.getElementById('palInput')) void dismissModal().then(() => { if ($('modal').hidden) openPalette(paletteCommands); });
       return;
     }
     if (dialog) return;
