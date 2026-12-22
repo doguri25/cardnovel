@@ -19,9 +19,31 @@ export interface SeriesBible {
 export const emptyBible = (series: string): SeriesBible => ({ series, characters: [], places: [], rules: '', threads: [], updatedAt: 0 });
 const key = (series: string) => 'bible:' + series.trim();
 
+/** A bible as the 설정집 could have written it: a copy from a file or Drive may carry anything, and it fills the
+ *  설정집's fields (texts stay texts, a thread's status is open or closed, its episode a number). */
+export function cleanBible(raw: unknown, series: string): SeriesBible {
+  const b = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const list = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  const entries = (v: unknown): BibleEntry[] => list(v).map((e) => ({ name: str(e.name), desc: str(e.desc) }));
+  return {
+    series: typeof b.series === 'string' ? b.series : series,
+    characters: entries(b.characters),
+    places: entries(b.places),
+    rules: str(b.rules),
+    threads: list(b.threads).map((t) => ({
+      text: str(t.text),
+      status: t.status === 'closed' ? 'closed' : 'open',
+      ...(typeof t.episode === 'number' && Number.isFinite(t.episode) ? { episode: t.episode } : {}),
+    })),
+    updatedAt: typeof b.updatedAt === 'number' && Number.isFinite(b.updatedAt) ? b.updatedAt : 0,
+  };
+}
+
 export async function loadBible(series: string): Promise<SeriesBible> {
   const b = await kv.get<SeriesBible | null>(key(series), null);
-  return b ? { ...emptyBible(series), ...b } : emptyBible(series);
+  // one kept by an older version may be a copy from a file that was never cleaned
+  return b ? cleanBible(b, series) : emptyBible(series);
 }
 export async function saveBible(b: SeriesBible): Promise<void> {
   await kv.set(key(b.series), { ...b, updatedAt: b.updatedAt || Date.now() });
@@ -29,10 +51,14 @@ export async function saveBible(b: SeriesBible): Promise<void> {
 
 /** A work opened from a file or Drive may carry a newer copy of its series bible: keep the newest. */
 export async function adoptBible(w: Work): Promise<void> {
-  const copy = w.seriesBible;
-  if (!copy || !w.series.trim() || copy.series.trim() !== w.series.trim()) return;
-  const mine = await loadBible(w.series);
-  if ((copy.updatedAt || 0) > (mine.updatedAt || 0)) await saveBible(copy);
+  // the work is not cleaned yet (and its copy never is): either may carry anything
+  const copy: unknown = w.seriesBible;
+  const series = typeof w.series === 'string' ? w.series.trim() : '';
+  const name = copy && typeof copy === 'object' ? (copy as { series?: unknown }).series : undefined;
+  if (!series || typeof name !== 'string' || name.trim() !== series) return;
+  const mine = await loadBible(series);
+  const clean = cleanBible(copy, series);
+  if (clean.updatedAt > (mine.updatedAt || 0)) await saveBible(clean);
 }
 
 export const isEmptyBible = (b: SeriesBible): boolean => !b.characters.length && !b.places.length && !b.rules.trim() && !b.threads.length;

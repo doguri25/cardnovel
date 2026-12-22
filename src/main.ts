@@ -1567,7 +1567,7 @@ async function openLibrary() {
   const item = (w: Work) => `
     <div class="work ${w.id === work.id ? 'current' : ''}" data-id="${esc(w.id)}">
       ${w.thumb ? `<img alt="" src="${esc(w.thumb)}">` : '<div class="noimg">그림 없음</div>'}
-      <div><b>${w.episode ? `<span class="ep">${w.episode}화</span>` : ''}${esc(w.name || workTitle(w))}</b><span>${fmtDate(w.updatedAt)} · ${w.cards.filter((c) => c.text.trim()).length}/20장 글 · ${w.cards.filter((c) => c.img || c.svg).length}장 그림${w.posts?.length ? ` · 게시 ${w.posts.length}번` : ''}</span></div>
+      <div><b>${w.episode ? `<span class="ep">${esc(w.episode)}화</span>` : ''}${esc(w.name || workTitle(w))}</b><span>${fmtDate(w.updatedAt)} · ${w.cards.filter((c) => c.text.trim()).length}/20장 글 · ${w.cards.filter((c) => c.img || c.svg).length}장 그림${w.posts?.length ? ` · 게시 ${w.posts.length}번` : ''}</span></div>
       <div class="acts">
         ${w.id === work.id ? '<span class="hint">지금 작업</span>' : '<button class="btn small" type="button" data-a="open">열기</button>'}
         <button class="btn small" type="button" data-a="copy">사본</button>
@@ -1602,7 +1602,7 @@ async function openLibrary() {
     return `<div class="trash-head"><button class="btn small" type="button" data-a="back">← 보관함으로</button><span class="hint">지운 작품은 ${TRASH_DAYS}일 동안 여기 있어요.</span>${list.length ? '<button class="btn small" type="button" data-a="emptyTrash">휴지통 비우기</button>' : ''}</div>
       ${list.length ? list.map((e) => `<div class="work trashed" data-tid="${esc(e.id)}">
         ${e.thumb ? `<img alt="" src="${esc(e.thumb)}">` : '<div class="noimg">그림 없음</div>'}
-        <div><b>${e.episode ? `<span class="ep">${e.episode}화</span>` : ''}${esc(e.title)}</b><span>${fmtDate(e.deletedAt)}에 지움 · ${daysLeft(e)}일 뒤 완전히 지워져요</span></div>
+        <div><b>${e.episode ? `<span class="ep">${esc(e.episode)}화</span>` : ''}${esc(e.title)}</b><span>${fmtDate(e.deletedAt)}에 지움 · ${daysLeft(e)}일 뒤 완전히 지워져요</span></div>
         <div class="acts"><button class="btn small tonal" type="button" data-a="restore">되살리기</button><button class="btn small" type="button" data-a="purge">영구 삭제</button></div>
       </div>`).join('') : '<div class="empty-note">휴지통이 비어 있어요.</div>'}`;
   };
