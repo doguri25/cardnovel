@@ -70,8 +70,8 @@ describe('the page proxy passes only pictures, never a page on this app’s orig
 
   it('refuses an SVG (or HTML) from an allowed host', async () => {
     for (const type of ['image/svg+xml', 'image/svg+xml; charset=utf-8', 'IMAGE/SVG+XML', 'text/html', 'application/xhtml+xml']) {
-      hosts({ 'https://export-download.canva.com/x.svg': () => new Response(SVG, { headers: { 'content-type': type } }) });
-      const res = await get('https://export-download.canva.com/x.svg');
+      hosts({ 'https://attacker-bucket.s3.amazonaws.com/x.svg': () => new Response(SVG, { headers: { 'content-type': type } }) });
+      const res = await get('https://attacker-bucket.s3.amazonaws.com/x.svg');
       expect(res.status, type).toBe(502);
       expect(((await res.json()) as { error: string }).error).toBe('not_an_image');
     }

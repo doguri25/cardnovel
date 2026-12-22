@@ -342,6 +342,8 @@ export function normalizeWork(w: Omit<Partial<Work>, 'cards'> & { cards?: Partia
   if (!out.style || typeof out.style !== 'object') out.style = presetStyle('night');
   // works saved before 인물·배경 existed: Korean, like a new work (a field the writer cleared stays empty)
   if (typeof out.style.world !== 'string') out.style = { ...out.style, world: DEFAULT_WORLD };
+  // directed by 0.3.5, whose signature also read 소제목 and speakers: the same words, so not a paid 연출 정리 again
+  if (out.style.directedFor && out.style.directedFor === oldDirectionSig(out)) out.style = { ...out.style, directedFor: directionSig(out) };
   if (!Array.isArray(out.hashtags)) out.hashtags = [];
   if (!out.source) out.source = { mode: 'auto', text: '' };
   // a file, Drive or an old version may carry anything, and these go into the page as markup:
@@ -382,4 +384,6 @@ export const textSig = (w: Work): string => cardsSig(w.cards);
 /** The words 연출 정리 reads (every card but the last; of a body card only its words, not its 소제목 or speaker):
  *  it is due again only when these change. */
 export const directionSig = (w: Work): string => cardsSig(w.cards.filter((c) => c.kind !== 'outro').map((c) => (c.kind === 'cover' ? c : { ...c, title: '' })));
+/** directionSig as 0.3.5 wrote it (every card's 소제목 included), for works directed then. */
+const oldDirectionSig = (w: Work): string => cardsSig(w.cards.filter((c) => c.kind !== 'outro'));
 export const countChars = (s: string): number => stripMarks(s || '').replace(/\s/g, '').length;

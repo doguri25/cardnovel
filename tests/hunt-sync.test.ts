@@ -334,16 +334,16 @@ describe('reels narration', () => {
 
 /* ================= Canva picture links ================= */
 describe('Canva download links the server fetches', () => {
-  it('come only from Canva’s own hosts', async () => {
+  it('come from Canva’s hosts and the storage it serves from (a Canva AI result’s host is not documented)', async () => {
     const { checkExportUrl } = await import('../api/_lib/finish');
     const { outcome } = await import('../api/_canva/ai-image');
-    for (const ok of ['https://export-download.canva.com/abc/1.jpg?sig=x', 'https://document-export.canva.com/p1.jpg', 'https://export-download.canva.com/gen/1.png']) {
+    for (const ok of ['https://export-download.canva.com/abc/1.jpg?sig=x', 'https://document-export.canva.com/p1.jpg', 'https://media.canva-user-content.com/gen/1.png', 'https://bucket.s3.amazonaws.com/gen/1.png', 'https://d123.cloudfront.net/gen/1.png']) {
       expect(checkExportUrl(ok)).toBe(ok);
     }
-    for (const bad of ['https://canva-evil.com/x.png', 'https://attacker-bucket.s3.amazonaws.com/x.png', 'https://d123.cloudfront.net/x.png', 'https://ec2-1-2-3-4.compute-1.amazonaws.com/x', 'https://evilcanva.com/x.png', 'https://canva.com.evil.com/x.png']) {
+    for (const bad of ['http://export-download.canva.com/1.jpg', 'https://evilcanva.com/x.png', 'https://canva.com.evil.com/x.png', 'https://evil.example.com/x.png', 'https://169.254.169.254/latest/meta-data']) {
       expect(() => checkExportUrl(bad), bad).toThrow();
     }
-    expect(outcome({ id: 'J', status: 'success', result: { image: { url: 'https://canva-evil.com/x.png' } } })).toMatchObject({ status: 'failure', code: 'ai_no_image' });
+    expect(outcome({ id: 'J', status: 'success', result: { image: { url: 'https://evil.example.com/x.png' } } })).toMatchObject({ status: 'failure', code: 'ai_no_image' });
   });
 });
 
