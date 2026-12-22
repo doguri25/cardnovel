@@ -18,7 +18,7 @@ export async function openVersions(app: App, deps: VersionDeps): Promise<void> {
   const diffs = new Map<string, number>();
   const row = (v: VersionMeta) => `
     <div class="work version" data-id="${esc(v.id)}">
-      ${v.thumb ? `<img alt="" src="${v.thumb}">` : '<div class="noimg">버전</div>'}
+      ${v.thumb ? `<img alt="" src="${esc(v.thumb)}">` : '<div class="noimg">버전</div>'}
       <div><b>${esc(v.label || REASON_NAME[v.reason])}${v.label ? ` <span class="ep">이름</span>` : ''}</b>
         <span>${fmtDate(v.at)} · ${esc(v.title)} · 글 ${v.texts}장 · 그림 ${v.pics}장<em class="diff" data-diff="${esc(v.id)}"></em></span></div>
       <div class="acts">

@@ -72,7 +72,7 @@ export function openGeminiHelper(app: App, deps: GeminiDeps): void {
     return `<li class="gx-row ${target === i ? 'target' : ''}" data-i="${i}">
       <span class="gx-n">${target === i ? '▶ ' : ''}${num(i)}${c.kind === 'cover' ? ' 표지' : ''}</span>
       <span class="gx-t">${esc(words.slice(0, 38)) || '<em>글 없음</em>'}</span>
-      <span class="gx-pic">${src ? `<img alt="" src="${src}">` : ''}</span>
+      <span class="gx-pic">${src ? `<img alt="" src="${esc(src)}">` : ''}</span>
       <button class="btn tiny tonal" type="button" data-copy="${i}">복사</button>
       <button class="btn tiny" type="button" data-paste="${i}">붙여넣기</button>
     </li>`;

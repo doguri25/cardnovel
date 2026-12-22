@@ -29,12 +29,23 @@ export interface TrashEntry { id: string; title: string; series: string; episode
 
 export const listTrash = (): Promise<TrashEntry[]> => kv.get<TrashEntry[]>('trash.index', []);
 
+// one change to the trash at a time: two works deleted in quick succession both read the index before either wrote it,
+// and the later write left the first work out (gone from the library and from the trash)
+let trashQueue: Promise<unknown> = Promise.resolve();
+function queued<T>(fn: () => Promise<T>): Promise<T> {
+  const job = trashQueue.then(fn);
+  trashQueue = job.catch(() => undefined);
+  return job;
+}
+
 /** Keeps the whole work for 30 days. The caller removes it from the works store. */
-export async function moveToTrash(w: Work, now = Date.now()): Promise<void> {
-  await kv.set('trash.' + w.id, w);
-  const list = (await listTrash()).filter((e) => e.id !== w.id);
-  list.unshift({ id: w.id, title: w.name || workTitle(w), series: w.series, episode: w.episode, deletedAt: now, thumb: w.thumb });
-  await kv.set('trash.index', list);
+export function moveToTrash(w: Work, now = Date.now()): Promise<void> {
+  return queued(async () => {
+    await kv.set('trash.' + w.id, w);
+    const list = (await listTrash()).filter((e) => e.id !== w.id);
+    list.unshift({ id: w.id, title: w.name || workTitle(w), series: w.series, episode: w.episode, deletedAt: now, thumb: w.thumb });
+    await kv.set('trash.index', list);
+  });
 }
 
 /** The work kept in the trash (and takes it out of the trash). */
@@ -44,18 +55,22 @@ export async function takeFromTrash(id: string): Promise<Work | null> {
   return w;
 }
 
-export async function dropFromTrash(id: string): Promise<void> {
-  await kv.del('trash.' + id);
-  await kv.set('trash.index', (await listTrash()).filter((e) => e.id !== id));
+export function dropFromTrash(id: string): Promise<void> {
+  return queued(async () => {
+    await kv.del('trash.' + id);
+    await kv.set('trash.index', (await listTrash()).filter((e) => e.id !== id));
+  });
 }
 
 /** Empties entries older than 30 days (or all with `all`); returns the ids removed, so their versions can go too. */
-export async function purgeTrash(now = Date.now(), all = false): Promise<string[]> {
-  const list = await listTrash();
-  const old = list.filter((e) => all || now - e.deletedAt > TRASH_DAYS * 86400000);
-  for (const e of old) await kv.del('trash.' + e.id);
-  if (old.length) await kv.set('trash.index', list.filter((e) => !old.includes(e)));
-  return old.map((e) => e.id);
+export function purgeTrash(now = Date.now(), all = false): Promise<string[]> {
+  return queued(async () => {
+    const list = await listTrash();
+    const old = list.filter((e) => all || now - e.deletedAt > TRASH_DAYS * 86400000);
+    for (const e of old) await kv.del('trash.' + e.id);
+    if (old.length) await kv.set('trash.index', list.filter((e) => !old.includes(e)));
+    return old.map((e) => e.id);
+  });
 }
 
 export const daysLeft = (e: TrashEntry, now = Date.now()): number => Math.max(0, Math.ceil(TRASH_DAYS - (now - e.deletedAt) / 86400000));

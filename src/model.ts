@@ -1,4 +1,4 @@
-import type { RatioKey, SavedTheme, ThemeKey } from './themes';
+import { isHex, type RatioKey, type SavedTheme, type ThemeKey } from './themes';
 
 export const BODY_COUNT = 18;
 export const TOTAL_CARDS = BODY_COUNT + 2;
@@ -324,6 +324,9 @@ function cleanReview(raw: unknown): Review | undefined {
   };
 }
 
+/** A picture kept in a work: an image data URL, with nothing in it that could end the HTML attribute it is shown in. */
+const isImageData = (s: unknown): s is string => typeof s === 'string' && /^data:image\/[\w.+-]+[;,][^"<>]*$/i.test(s);
+
 /** Keeps a work loaded from storage or a file in the shape the app expects (20 cards: cover, 18 body, outro). */
 export function normalizeWork(w: Omit<Partial<Work>, 'cards'> & { cards?: Partial<Card>[] }, d: WorkDefaults): Work {
   const base = newWork(d);
@@ -341,6 +344,22 @@ export function normalizeWork(w: Omit<Partial<Work>, 'cards'> & { cards?: Partia
   if (typeof out.style.world !== 'string') out.style = { ...out.style, world: DEFAULT_WORLD };
   if (!Array.isArray(out.hashtags)) out.hashtags = [];
   if (!out.source) out.source = { mode: 'auto', text: '' };
+  // a file, Drive or an old version may carry anything, and these go into the page as markup:
+  // pictures must be image data URLs, colours #rrggbb, the episode a number
+  for (const c of out.cards) {
+    if (c.img !== undefined && !isImageData(c.img)) delete c.img;
+    if (c.svg !== undefined && typeof c.svg !== 'string') delete c.svg;
+  }
+  if (out.thumb !== undefined && !isImageData(out.thumb)) delete out.thumb;
+  if (out.style.refImage !== undefined && !isImageData(out.style.refImage)) { out.style = { ...out.style }; delete out.style.refImage; }
+  if (out.brand?.logo !== undefined && !isImageData(out.brand.logo)) { out.brand = { ...out.brand }; delete out.brand.logo; }
+  if (out.finished && !(Array.isArray(out.finished.images) && out.finished.images.every(isImageData))) delete out.finished;
+  const t = out.customTheme;
+  if (t && !(Array.isArray(t.bg) && t.bg.length === 2 && [...t.bg, t.text, t.accent].every((x) => typeof x === 'string' && isHex(x)))) {
+    delete out.customTheme;
+    if (out.theme === 'custom') out.theme = 'fog';
+  }
+  if (out.episode !== undefined && !(Number.isInteger(out.episode) && out.episode >= 1)) delete out.episode;
   const review = cleanReview(w.review);
   if (review) {
     // a review from before notes kept their card: while the cards are as reviewed, each note's place says which card it is

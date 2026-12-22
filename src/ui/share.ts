@@ -36,7 +36,7 @@ export async function openShareList(app: App, deps: ShareDeps, fresh?: ShareReco
   const all = await listShares();
   const row = (s: ShareRecord) => `
     <div class="work share-item" data-id="${esc(s.id)}">
-      ${s.cover ? `<img alt="" src="${s.cover}">` : '<div class="noimg">링크</div>'}
+      ${s.cover ? `<img alt="" src="${esc(s.cover)}">` : '<div class="noimg">링크</div>'}
       <div><b>${esc(s.title)}</b><span>${fmtDate(s.createdAt)} · <a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace(/^https?:\/\//, ''))}</a></span></div>
       <div class="acts">
         <button class="btn small" type="button" data-a="copy">복사</button>

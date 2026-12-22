@@ -181,7 +181,8 @@ const versionDeps: VersionDeps = {
   },
   openCopy: async (v) => {
     await keepVersion('leave');
-    const copy = normalizeWork({ ...v, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: `${workTitle(v)} · ${fmtDate(Date.now())} 버전 사본`, createdAt: Date.now(), updatedAt: Date.now() }, defaults());
+    const { posts: _posts, ...rest } = v; // the posts stay with the work that was posted, as with a library copy
+    const copy = normalizeWork({ ...rest, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: `${workTitle(v)} · ${fmtDate(Date.now())} 버전 사본`, createdAt: Date.now(), updatedAt: Date.now() }, defaults());
     await works.put(copy);
     await openWork(copy, false);
   },
@@ -363,7 +364,7 @@ function renderRefBox() {
   const p = work.imageAI.provider;
   const busy = artBusy.has('ref');
   $('refPic').className = 'refpic' + (ref ? '' : ' empty') + (busy ? ' busy' : '');
-  $('refPic').innerHTML = ref ? `<img alt="인물 기준 그림" src="${ref}">` : '없음';
+  $('refPic').innerHTML = ref ? `<img alt="인물 기준 그림" src="${esc(ref)}">` : '없음';
   $<HTMLButtonElement>('btnRefAI').disabled = busy || !online();
   $<HTMLButtonElement>('btnRefAI').textContent = ref ? 'AI로 다시' : 'AI로 만들기';
   $<HTMLButtonElement>('btnRefCover').disabled = !work.cards[0].img;
@@ -441,7 +442,7 @@ function cardRowHTML(card: Card, i: number): string {
       ${isBody ? `<button type="button" data-act="down" aria-label="아래로" ${i === BODY_COUNT ? 'disabled' : ''}>${icons.down}</button>` : ''}
     </div>
     <div class="art">
-      <div class="pic ${src ? '' : 'empty'} ${busy ? 'busy' : ''}">${src ? `<img alt="" src="${src}">` : isOutro ? '그림 없어도 됨' : '그림 없음'}${src && card.imgSource ? `<span class="src">${esc(IMG_NAME[card.imgSource])}</span>` : ''}</div>
+      <div class="pic ${src ? '' : 'empty'} ${busy ? 'busy' : ''}">${src ? `<img alt="" src="${esc(src)}">` : isOutro ? '그림 없어도 됨' : '그림 없음'}${src && card.imgSource ? `<span class="src">${esc(IMG_NAME[card.imgSource])}</span>` : ''}</div>
       <div class="picbtns">
         ${canAI ? `<button class="btn tiny tonal" type="button" data-act="ai" ${busy || !online() ? 'disabled' : ''}>${src ? '다시' : 'AI 그림'}</button>` : ''}
         ${canAI && !isOutro ? `<button class="btn tiny" type="button" data-act="cands" ${busy || !online() ? 'disabled' : ''}>후보 ${variantsFor(i).length}장</button>` : ''}
@@ -1151,9 +1152,12 @@ async function runCompose() {
     if (ai && draft.outroKind !== 'none' && !draft.cards[TOTAL_CARDS - 1].text) {
       try { draft.cards[TOTAL_CARDS - 1].text = await writeOutro(draft, draft.outroKind, ai, composeCtl.signal); } catch { /* the writer can fill it in */ }
     }
-    // only what composing writes goes in: a theme, handle or picture changed meanwhile stays
+    // only what composing writes goes in: a theme, handle or picture changed meanwhile stays,
+    // and so does story text typed while the AI wrote (the cards are made from the text as it was)
+    let storyKept = false;
     const take = (to: Work) => {
-      to.cards = draft.cards; to.source = draft.source; to.outroKind = draft.outroKind;
+      if ((to.source?.text ?? '').trim() === story) to.source = draft.source; else storyKept = true;
+      to.cards = draft.cards; to.outroKind = draft.outroKind;
       to.caption = draft.caption; to.hashtags = draft.hashtags; to.summary = draft.summary;
       if (draft.style !== styleBefore) to.style = draft.style; // the AI's art style was taken
     };
@@ -1169,7 +1173,7 @@ async function runCompose() {
     current = 0;
     save(); renderAllUI();
     const styleNote = r.usedAI && work.style.preset === 'ai' ? ` 그림체 제안: ${work.style.name}.` : '';
-    setStatus(st, `20장 구성을 마쳤어요.${styleNote} 아래에서 다듬고 그림을 그려 보세요.${!ai && r.mode === 'split' ? ' (AI 키가 없어 장면 설명·그림체 제안은 비워 두었어요.)' : ''}`);
+    setStatus(st, `20장 구성을 마쳤어요.${styleNote} 아래에서 다듬고 그림을 그려 보세요.${!ai && r.mode === 'split' ? ' (AI 키가 없어 장면 설명·그림체 제안은 비워 두었어요.)' : ''}${storyKept ? ' 만드는 동안 고친 이야기는 이야기 칸에 그대로 두었어요. 카드는 고치기 전 글로 만들었어요.' : ''}`);
     setTab('cards');
   } catch (e) {
     // only this run's step: after another work was opened (or more edits were made), the others stay
@@ -1205,7 +1209,8 @@ async function startNextEpisode(fromId: string) {
   const from = fromId === work.id ? work : all.find((w) => w.id === fromId);
   if (!from) return;
   if (!seriesName(from)) { toast('시리즈 이름을 먼저 넣어 주세요. 같은 시리즈 이름끼리 회차가 이어져요.'); return; }
-  if (!from.episode) {
+  // the first work of a series becomes 1화; a one-off in a series that already has episodes stays as it is
+  if (!from.episode && !all.some((w) => w.id !== from.id && w.episode && seriesName(w) === seriesName(from))) {
     from.episode = 1;
     await works.put(from);
     const i = all.findIndex((w) => w.id === from.id); if (i >= 0) all[i] = from;
@@ -1290,7 +1295,7 @@ function renderLook() {
   $('ratioHint').textContent = r.hint + (r.instagramApi ? '' : ' · 인스타 API 직접 게시는 1:1·4:5만 돼요(공유는 가능).');
   $('sizeTag').textContent = `카드 20장 · 1080×${r.h}`;
   const swatch = (t: { bg: [string, string]; accent: string; name: string }, attrs: string, active: boolean, mine = false) =>
-    `<button type="button" class="theme ${active ? 'active' : ''} ${mine ? 'mine' : ''}" ${attrs} style="--sw-accent:${t.accent}"><span class="swatch" style="background:linear-gradient(135deg, ${t.bg[0]}, ${t.bg[1]})"></span>${esc(t.name)}</button>`;
+    `<button type="button" class="theme ${active ? 'active' : ''} ${mine ? 'mine' : ''}" ${attrs} style="--sw-accent:${esc(t.accent)}"><span class="swatch" style="background:linear-gradient(135deg, ${esc(t.bg[0])}, ${esc(t.bg[1])})"></span>${esc(t.name)}</button>`;
   const customId = work.theme === 'custom' ? work.customTheme?.id : undefined;
   const saved = settings.customThemes;
   // a work may carry a custom theme that is not (or no longer) in this device's list: show it too
@@ -1556,7 +1561,7 @@ async function openLibrary() {
   const remember = () => { try { localStorage.setItem('cardnovel.lib', JSON.stringify({ sort, group: grouped })); } catch { /* fine */ } };
   const item = (w: Work) => `
     <div class="work ${w.id === work.id ? 'current' : ''}" data-id="${esc(w.id)}">
-      ${w.thumb ? `<img alt="" src="${w.thumb}">` : '<div class="noimg">그림 없음</div>'}
+      ${w.thumb ? `<img alt="" src="${esc(w.thumb)}">` : '<div class="noimg">그림 없음</div>'}
       <div><b>${w.episode ? `<span class="ep">${w.episode}화</span>` : ''}${esc(w.name || workTitle(w))}</b><span>${fmtDate(w.updatedAt)} · ${w.cards.filter((c) => c.text.trim()).length}/20장 글 · ${w.cards.filter((c) => c.img || c.svg).length}장 그림${w.posts?.length ? ` · 게시 ${w.posts.length}번` : ''}</span></div>
       <div class="acts">
         ${w.id === work.id ? '<span class="hint">지금 작업</span>' : '<button class="btn small" type="button" data-a="open">열기</button>'}
@@ -1565,11 +1570,14 @@ async function openLibrary() {
         <button class="btn small" type="button" data-a="del" ${w.id === work.id ? 'disabled title="지금 작업 중인 작품은 다른 작품을 연 뒤 지울 수 있어요"' : ''}>삭제</button>
       </div>
     </div>`;
+  // the next episode follows the latest numbered one (works are in episode order, un-numbered last, newest first);
+  // one-off stories share the default series, so the last work of the group can be an unrelated story
+  const nextFrom = (ws: Work[]): Work => ws.filter((w) => w.episode).at(-1) ?? ws[0];
   const group = (g: { name: string; works: Work[] }) => `
     <section class="series-group">
       <div class="series-head">
         <h3>${g.name ? esc(g.name) : '시리즈 없음'}<small>${g.works.length}편</small></h3>
-        ${g.name ? `<button class="btn small tonal" type="button" data-a="next" data-id="${esc(g.works[g.works.length - 1].id)}">다음 회 만들기</button>` : ''}
+        ${g.name ? `<button class="btn small tonal" type="button" data-a="next" data-id="${esc(nextFrom(g.works).id)}">다음 회 만들기</button>` : ''}
       </div>
       ${g.works.map(item).join('')}
     </section>`;
@@ -1588,7 +1596,7 @@ async function openLibrary() {
     const list = await listTrash();
     return `<div class="trash-head"><button class="btn small" type="button" data-a="back">← 보관함으로</button><span class="hint">지운 작품은 ${TRASH_DAYS}일 동안 여기 있어요.</span>${list.length ? '<button class="btn small" type="button" data-a="emptyTrash">휴지통 비우기</button>' : ''}</div>
       ${list.length ? list.map((e) => `<div class="work trashed" data-tid="${esc(e.id)}">
-        ${e.thumb ? `<img alt="" src="${e.thumb}">` : '<div class="noimg">그림 없음</div>'}
+        ${e.thumb ? `<img alt="" src="${esc(e.thumb)}">` : '<div class="noimg">그림 없음</div>'}
         <div><b>${e.episode ? `<span class="ep">${e.episode}화</span>` : ''}${esc(e.title)}</b><span>${fmtDate(e.deletedAt)}에 지움 · ${daysLeft(e)}일 뒤 완전히 지워져요</span></div>
         <div class="acts"><button class="btn small tonal" type="button" data-a="restore">되살리기</button><button class="btn small" type="button" data-a="purge">영구 삭제</button></div>
       </div>`).join('') : '<div class="empty-note">휴지통이 비어 있어요.</div>'}`;
@@ -1679,7 +1687,9 @@ async function openLibrary() {
         } else if (a === 'copy') {
           const w = id === work.id ? work : await works.get(id);
           if (!w) return;
-          const copy: Work = { ...JSON.parse(JSON.stringify(w)), id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: `${w.name || workTitle(w)} · 사본 ${fmtDate(Date.now())}`, createdAt: Date.now(), updatedAt: Date.now() };
+          // the posts stay with the work that was posted: a copy carrying them would count every number twice
+          const { posts: _posts, ...rest } = JSON.parse(JSON.stringify(w)) as Work;
+          const copy: Work = { ...rest, id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: `${w.name || workTitle(w)} · 사본 ${fmtDate(Date.now())}`, createdAt: Date.now(), updatedAt: Date.now() };
           await works.put(copy);
           all = await works.all(); void paint();
           toast('사본을 만들었어요.');
