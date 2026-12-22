@@ -81,17 +81,21 @@ export function openModal(html: string, opts: { size?: '' | 'mid' | 'wide'; top?
     pressedBackdrop = false;
     if (e.target === modal && fromBackdrop) dismiss();
   };
+  // once only: a dialog that calls close() after awaits (the library's 「열기」) may have been replaced meanwhile,
+  // and the dialog open now (the quick run, say) must stay up
+  let closed = false;
   const close: Closer = () => {
-    modal.hidden = true;
-    modal.classList.remove('at-top');
+    if (closed) return;
+    closed = true;
+    const current = closeCurrent === close;
+    if (current) { modal.hidden = true; modal.classList.remove('at-top'); closeCurrent = null; dismissCurrent = null; }
     box.innerHTML = '';
     document.removeEventListener('keydown', onKey);
     modal.removeEventListener('pointerdown', onPress);
     modal.removeEventListener('click', onBackdrop);
-    if (closeCurrent === close) { closeCurrent = null; dismissCurrent = null; }
     opts.onClose?.();
     // back to where the writer was, unless another dialog opened meanwhile
-    if (!closeCurrent && opener && document.contains(opener)) { try { opener.focus({ preventScroll: true }); } catch { /* fine */ } }
+    if (current && !closeCurrent && opener && document.contains(opener)) { try { opener.focus({ preventScroll: true }); } catch { /* fine */ } }
   };
   document.addEventListener('keydown', onKey);
   modal.addEventListener('pointerdown', onPress);
@@ -110,7 +114,16 @@ export async function dismissModal(): Promise<void> {
   else closeCurrent?.();
 }
 
-export function confirmBox(msg: string, opts: { ok?: string; cancel?: string; detail?: string[] } = {}): Promise<boolean> {
+type AskOpts = { ok?: string; cancel?: string; detail?: string[] };
+/** A yes/no question; closing it without an answer (Esc, a click outside, Ctrl+K) counts as 「취소」. */
+export function confirmBox(msg: string, opts: AskOpts = {}): Promise<boolean> {
+  return question(msg, opts, false);
+}
+/** confirmBox that tells a question closed without an answer (null) from 「취소」 (false). */
+export function askBox(msg: string, opts: AskOpts = {}): Promise<boolean | null> {
+  return question(msg, opts, null);
+}
+function question<D extends boolean | null>(msg: string, opts: AskOpts, unanswered: D): Promise<boolean | D> {
   return new Promise((res) => {
     let answered = false;
     openModal(
@@ -121,7 +134,7 @@ export function confirmBox(msg: string, opts: { ok?: string; cancel?: string; de
           box.querySelector('[data-a="no"]')!.addEventListener('click', () => { answered = true; res(false); close(); });
           box.querySelector('[data-a="yes"]')!.addEventListener('click', () => { answered = true; res(true); close(); });
         },
-        onClose: () => { if (!answered) res(false); },
+        onClose: () => { if (!answered) res(unanswered); },
       },
     );
   });

@@ -196,7 +196,9 @@ export function openGeminiHelper(app: App, deps: GeminiDeps): void {
     endReview();
     target = missing()[0] ?? null;
     paint();
-    status(ok === chosen.length ? `그림 ${ok}장을 카드에 넣었어요.` : `그림 ${ok}장을 넣었고 ${chosen.length - ok}장은 넣지 못했어요.`, ok === chosen.length ? '' : 'error');
+    const msg = ok === chosen.length ? `그림 ${ok}장을 카드에 넣었어요.` : `그림 ${ok}장을 넣었고 ${chosen.length - ok}장은 넣지 못했어요.`;
+    // the helper was closed meanwhile: no status line, so say it at the bottom
+    if (box) status(msg, ok === chosen.length ? '' : 'error'); else toast(msg);
   };
 
   open = true;
