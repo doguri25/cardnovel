@@ -112,12 +112,13 @@ function renderStepStatus() {
 }
 
 /* ================= undo (text and order, last 20 steps) ================= */
-interface Snap { order: string[]; fields: Record<string, Pick<Card, 'label' | 'showLabel' | 'title' | 'text' | 'scene' | 'accent'>>; outroKind: OutroKind; caption: string; hashtags: string[] }
+// a scene goes back with the words it was written for and whose it was; directedFor tells a step from before a 연출 정리
+interface Snap { order: string[]; fields: Record<string, Pick<Card, 'label' | 'showLabel' | 'title' | 'text' | 'scene' | 'sceneFor' | 'sceneByWriter' | 'accent'>>; outroKind: OutroKind; caption: string; hashtags: string[]; directedFor?: string }
 const undoStack: Snap[] = [];
 function snapshot(): Snap {
   const fields: Snap['fields'] = {};
-  work.cards.forEach((c) => { fields[c.id] = { label: c.label, showLabel: c.showLabel, title: c.title, text: c.text, scene: c.scene, accent: c.accent }; });
-  return { order: work.cards.map((c) => c.id), fields, outroKind: work.outroKind, caption: work.caption, hashtags: [...work.hashtags] };
+  work.cards.forEach((c) => { fields[c.id] = { label: c.label, showLabel: c.showLabel, title: c.title, text: c.text, scene: c.scene, sceneFor: c.sceneFor, sceneByWriter: c.sceneByWriter, accent: c.accent }; });
+  return { order: work.cards.map((c) => c.id), fields, outroKind: work.outroKind, caption: work.caption, hashtags: [...work.hashtags], directedFor: work.style.directedFor };
 }
 function pushUndo() {
   undoStack.push(snapshot());
@@ -144,6 +145,8 @@ function undo() {
   }
   work.cards = s.order.map((id) => byId.get(id)).filter((c): c is Card => !!c);
   work.cards.forEach((c) => Object.assign(c, s.fields[c.id]));
+  // the scenes from before a 연출 정리 are back: it is due again
+  if (s.directedFor !== work.style.directedFor) delete work.style.directedFor;
   work.outroKind = s.outroKind;
   work.caption = s.caption;
   work.hashtags = [...s.hashtags];
@@ -852,7 +855,8 @@ async function directOnce(w: Work, signal?: AbortSignal): Promise<boolean> {
     await keepVersion('direct', work.id === w.id ? work : w);
     // onto the open copy of the work (the writer may have opened it again meanwhile), or else its stored copy
     let r = { scenes: 0, characters: false };
-    if (await changeWork(w, (t) => { r = applyDirection(t, d); })) {
+    // on the open work it is a step of its own: Ctrl+Z right after takes back just the direction
+    if (await changeWork(w, (t) => { if (t === work) pushUndo(); r = applyDirection(t, d); })) {
       renderStyle(); buildCardList();
       setStatus($('artStatus'), `연출을 정리했어요: 장면 ${r.scenes}장${r.characters ? ', 인물 생김새' : ' (인물 생김새는 직접 쓰신 대로 두었어요)'}.`);
     }
@@ -871,12 +875,14 @@ async function ensureScenes(indices: number[], signal?: AbortSignal, w: Work = w
   if (!stale.length || !ai || !online()) return;
   setStatus($('artStatus'), `글이 바뀐 카드 ${stale.length}장의 그림 장면을 먼저 다시 쓰는 중…`, 'busy');
   const ids = stale.map((i) => w.cards[i].id);
+  // the scenes as sent: a copy whose scene the writer typed meanwhile keeps theirs
+  const sent = new Map(stale.map((i) => [w.cards[i].id, w.cards[i].scene]));
   try {
     if (await refreshScenes(w, stale, ai, signal)) {
       // onto the open copy of the work, or its stored one, when another work or another copy was opened meanwhile
       await changeCards(w, (find) => ids.forEach((id) => {
         const c = find(id), from = w.cards.find((x) => x.id === id);
-        if (c && from && c !== from) { c.scene = from.scene; c.sceneFor = from.sceneFor; }
+        if (c && from && c !== from && c.scene === sent.get(id) && !(c.sceneByWriter && !sceneStale(c))) { c.scene = from.scene; c.sceneFor = from.sceneFor; }
       }));
       ids.forEach((id) => refreshCardRow(w, id));
     }
@@ -1927,11 +1933,14 @@ function wire() {
     const v = $<HTMLSelectElement>('stylePreset').value;
     if (!v) return;
     const { characters: keepChars, charactersByWriter: keepBy, refImage: keepRef, world: keepWorld, directedFor: keepDirected } = work.style;
+    // the people's looks without a look's own note (어두운 밤 미스터리: silhouettes only), which goes with that look
+    const looks = STYLE_PRESETS.reduce((t, p) => (p.characters ? t.replace(p.characters, '') : t), keepChars ?? '').trim();
     work.style = presetStyle(v);
     // the people, the place and the direction stay when only the look changes (the words did not change)
     work.style.world = keepWorld;
     if (keepDirected) work.style.directedFor = keepDirected;
-    if (keepChars && !work.style.characters) { work.style.characters = keepChars; work.style.charactersByWriter = keepBy; }
+    // the new look's note first, so it reads as a note for everyone and not as part of the last person's look
+    if (looks) { work.style.characters = [work.style.characters, looks].filter(Boolean).join('\n'); work.style.charactersByWriter = keepBy; }
     if (keepRef) work.style.refImage = keepRef;
     save(); renderStyle();
     toast(`그림체를 ‘${work.style.name}’(으)로 바꿨어요. 새로 그리는 그림부터 적용돼요.`);

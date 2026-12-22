@@ -114,8 +114,8 @@ export { changedShare, sceneStale } from '../scene';
 /** Writes the scenes of these cards again from their current words, in one request. Returns how many were updated. */
 export async function refreshScenes(w: Work, indices: number[], ai: TextAI, signal?: AbortSignal): Promise<number> {
   if (!indices.length) return 0;
-  // the card and the words each number was sent with: the writer may move a card or change its words while the AI writes
-  const sent = new Map(indices.map((i) => [i, { id: w.cards[i].id, text: w.cards[i].text }]));
+  // the card, words and scene each number was sent with: the writer may move a card, or change its words or scene, while the AI writes
+  const sent = new Map(indices.map((i) => [i, { id: w.cards[i].id, text: w.cards[i].text, scene: w.cards[i].scene }]));
   const r = await askJSON<{ scenes?: { card?: number; scene?: string }[] }>(ai, scenesPrompt(w, indices), SCENES_SCHEMA, signal, 4000, 'scene');
   let n = 0;
   for (const x of Array.isArray(r.scenes) ? r.scenes : []) {
@@ -123,6 +123,8 @@ export async function refreshScenes(w: Work, indices: number[], ai: TextAI, sign
     const scene = s(x?.scene);
     const card = was && w.cards.find((c) => c.id === was.id);
     if (!was || !card || !scene) continue;
+    // a scene the writer typed meanwhile is theirs (the same rule as applyDirection)
+    if (card.scene !== was.scene || (card.sceneByWriter && !sceneStale(card))) continue;
     card.scene = scene;
     // written for the words that were sent: if they changed a lot meanwhile, the card still reads as needing a new scene
     card.sceneFor = was.text;

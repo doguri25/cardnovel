@@ -187,7 +187,7 @@ export function imagePrompt(w: Work, index: number, refs: { chars?: boolean; cov
   const s = w.style;
   const scene = c.kind === 'cover'
     ? `Cover illustration for the story "${stripMarks(c.title)}". ${c.scene || stripMarks(c.text)}`
-    : c.scene || `A scene for this part of a Korean short story: ${stripMarks(c.text)}`;
+    : c.scene || `A scene for this part of a short story: ${stripMarks(c.text)}`; // worldLine says who the people are
   const refLine = refs.chars && refs.cover
     ? 'Reference images: the first is the character sheet (keep every character\'s face, hair, build and clothes identical to it); the second is the cover (match its art style, palette and lighting).'
     : refs.chars
@@ -296,20 +296,27 @@ const CANVA_FRAME = {
   quote: 'Soft-focus atmospheric backdrop with no clear subject.',
 } as const;
 const sentence = (x: string) => (/[.!?]$/.test(x) ? x : `${x}.`);
+/** Words of a name that do not say who it is: an article, a title or a describer ("The Driver", "Detective Han", "Old Man Choi"). */
+const NOT_A_NAME = new Set(['The', 'An', 'Mr', 'Mrs', 'Ms', 'Miss', 'Dr', 'Officer', 'Detective', 'Old', 'Young', 'Little']);
 
 /** The people a scene shows (named in it; a story with one person keeps them even when the scene says "the driver"),
  *  and the character notes that name no one, which always go along. */
 export function scenePeople(w: Work, scene: string): { people: { name: string; desc: string }[]; general: string } {
   const { named, general } = parseCharacters(w.style.characters);
-  const has = (name: string) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(scene);
-  const who = named.filter((p) => has(p.name) || has(p.name.split(' ')[0]));
+  // names are capitalised: matching case keeps "the" or "bus" in a scene from naming "The Driver" or "Bus Driver"
+  const has = (name: string) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(scene);
+  // any word of a name finds them ("Minho" for "Kim Minho"), unless another person has it too (a shared surname)
+  const words = (name: string) => name.split(' ').filter((t) => !NOT_A_NAME.has(t));
+  const owners = new Map<string, number>();
+  for (const p of named) for (const t of new Set(words(p.name))) owners.set(t, (owners.get(t) ?? 0) + 1);
+  const who = named.filter((p) => has(p.name) || words(p.name).some((t) => owners.get(t) === 1 && has(t)));
   return { people: who.length ? who : named.length === 1 ? named : [], general };
 }
 
 /** The prompt for Canva AI: the scene first, then only the people in it, the framing, the art style; no title text. */
 export function canvaPrompt(w: Work, index: number, variant?: string): string {
   const c = w.cards[index];
-  const scene = c.scene.trim() || `A moment from a Korean short story: ${stripMarks(c.text)}`;
+  const scene = c.scene.trim() || `A moment from a short story: ${stripMarks(c.text)}`;
   const { people, general } = scenePeople(w, scene);
   return [
     sentence(scene),
@@ -328,7 +335,7 @@ export function characterSheetPrompt(w: Work): string {
   const s = w.style;
   return [
     s.prompt,
-    `Character reference sheet for an illustrated Korean short story${w.cards[0]?.title ? ` titled "${w.cards[0].title}"` : ''}.`,
+    `Character reference sheet for an illustrated short story${w.cards[0]?.title ? ` titled "${w.cards[0].title}"` : ''}.`,
     s.characters ? `Characters: ${s.characters}` : 'Characters: the main characters of the story, each with a clear, distinctive look.',
     worldLine(w),
     'Show each main character standing side by side, full body, front view, neutral pose and expression, evenly lit, on a plain light background. Same scale for everyone, generous space between them.',
