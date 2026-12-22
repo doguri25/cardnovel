@@ -29,8 +29,10 @@ async function cardPreview(w: Work, index: number, pic: { img?: string; svg?: st
   return s.toDataURL('image/jpeg', 0.86);
 }
 
-/** `price`: estimated dollars per picture, or null for Canva AI (it uses the writer's Canva AI allowance instead). */
-export async function openCandidates(app: App, index: number, refs: () => CardRefs | null, label: string, price: number | null, onPicked: () => void): Promise<void> {
+/** `price`: estimated dollars per picture, or null for Canva AI (it uses the writer's Canva AI allowance instead).
+ *  `prepare`: runs once the writer said yes to the cost, before drawing (the card's scene is written then);
+ *  gives where the card is now, or -1 when it is gone. */
+export async function openCandidates(app: App, index: number, refs: () => CardRefs | null, label: string, price: number | null, onPicked: () => void, prepare?: () => Promise<number>): Promise<void> {
   const ai = app.imageAI();
   if (!ai) { toast(`${label} 키를 먼저 넣어 주세요.`); app.openSettings(); return; }
   const w = app.work();
@@ -40,11 +42,17 @@ export async function openCandidates(app: App, index: number, refs: () => CardRe
   const variants = variantsFor(index);
   const names = isCover ? COVER_NAMES : CARD_NAMES;
   const n = variants.length;
-  const num = String(index + 1).padStart(2, '0');
+  let num = String(index + 1).padStart(2, '0');
   const what = isCover ? '표지 그림' : `${num}번 카드 그림`;
   const cost = price === null ? 'Canva AI 사용량이 차감돼요.' : `예상 비용은 약 $${(price * n).toFixed(2)}예요.`;
   const how = isCover ? '가까이 본 핵심 사물 · 무대 전경 · 인물 뒷모습, 세 가지 구도로 그려요.' : '인물 표정이 보이는 가까운 장면 · 장소와 분위기가 보이는 넓은 장면, 두 가지 구도로 그려요.';
   if (!(await confirmBox(`${what} 후보 ${n}장을 ${label}(으)로 그립니다. ${cost}`, { ok: '후보 그리기', detail: [how, `마음에 드는 하나를 고르면 ${isCover ? '표지' : '이 카드'}에 들어가고, 나머지는 버려요.`] }))) return;
+  if (prepare) {
+    // the card can be moved while its scene is written
+    index = await prepare();
+    if (index < 0) return;
+    num = String(index + 1).padStart(2, '0');
+  }
 
   const slots: Slot[] = variants.map(() => ({ busy: true }));
   const previews: (string | null)[] = variants.map(() => null);
