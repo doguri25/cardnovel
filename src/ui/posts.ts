@@ -24,7 +24,7 @@ function recHTML(p: PostRecord): string {
       <div class="field"><label>어디에</label><select class="input" data-f="kind">${(Object.keys(POST_KIND_NAME) as PostKind[]).map((k) => `<option value="${k}" ${p.kind === k ? 'selected' : ''}>${POST_KIND_NAME[k]}</option>`).join('')}</select></div>
       <div class="field"><label>링크 (선택)</label><input class="input" type="url" data-f="url" placeholder="https://www.instagram.com/p/…" value="${esc(p.url)}"></div>
     </div>
-    <div class="metrics">${METRICS.map((m) => `<div class="field"><label>${POST_METRICS[m]}</label><input class="input" type="number" min="0" step="1" inputmode="numeric" data-f="${m}" value="${p[m] ?? ''}" placeholder="–"></div>`).join('')}</div>
+    <div class="metrics">${METRICS.map((m) => `<div class="field"><label>${POST_METRICS[m]}</label><input class="input" type="number" min="0" step="1" inputmode="numeric" data-f="${m}" value="${esc(p[m] ?? '')}" placeholder="–"></div>`).join('')}</div>
     <div class="post-foot">
       <input class="input" data-f="note" placeholder="메모 (예: 해시태그 바꿔 봄, 스토리에도 올림)" value="${esc(p.note)}">
       <span class="rate" data-rate></span>

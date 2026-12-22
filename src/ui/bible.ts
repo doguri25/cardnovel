@@ -29,7 +29,7 @@ export async function openBible(app: App): Promise<void> {
     <div class="bible-row thread" data-kind="threads" data-i="${i}">
       <input class="input" data-f="text" placeholder="예: 막차 승객이 들고 있던 빨간 우산" value="${esc(t.text)}">
       <select class="input" data-f="status"><option value="open" ${t.status === 'open' ? 'selected' : ''}>아직 안 풂</option><option value="closed" ${t.status === 'closed' ? 'selected' : ''}>풀었음</option></select>
-      <input class="input num" data-f="episode" type="number" min="0" placeholder="화" value="${t.episode || ''}">
+      <input class="input num" data-f="episode" type="number" min="0" placeholder="화" value="${esc(t.episode || '')}">
       <button class="btn icon" type="button" data-del aria-label="지우기">${X}</button>
     </div>`).join('');
   const checkHTML = () => !check ? '' : `

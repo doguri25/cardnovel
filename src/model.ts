@@ -326,6 +326,40 @@ function cleanReview(raw: unknown): Review | undefined {
 
 /** A picture kept in a work: an image data URL, with nothing in it that could end the HTML attribute it is shown in. */
 const isImageData = (s: unknown): s is string => typeof s === 'string' && /^data:image\/[\w.+-]+[;,][^"<>]*$/i.test(s);
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const oneOf = <K extends string>(v: unknown, names: Record<K, string>, fallback: K): K => (typeof v === 'string' && Object.hasOwn(names, v) ? v as K : fallback);
+
+function cleanBrand(raw: unknown): Brand | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const b = raw as Record<string, unknown>;
+  return {
+    kind: b.kind === 'logo' ? 'logo' : 'handle',
+    ...(isImageData(b.logo) ? { logo: b.logo } : {}),
+    pos: oneOf(b.pos, BRAND_POS_NAME, DEFAULT_BRAND.pos),
+    size: isNum(b.size) ? b.size : DEFAULT_BRAND.size,
+    opacity: isNum(b.opacity) ? b.opacity : DEFAULT_BRAND.opacity,
+    scope: oneOf(b.scope, BRAND_SCOPE_NAME, DEFAULT_BRAND.scope),
+  };
+}
+
+/** One logged post as the writer could have typed it (none when it is not a post at all). */
+function cleanPost(raw: unknown): PostRecord[] {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+  const p = raw as Record<string, unknown>;
+  const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+  const metric = (v: unknown): number | null => (isNum(v) && v >= 0 ? v : null);
+  const at = isNum(p.at) ? p.at : isNum(p.updatedAt) ? p.updatedAt : 0;
+  return [{
+    id: typeof p.id === 'string' && p.id ? p.id : newId(),
+    at,
+    kind: oneOf(p.kind, POST_KIND_NAME, 'feed'),
+    url: str(p.url),
+    reach: metric(p.reach), likes: metric(p.likes), comments: metric(p.comments), saves: metric(p.saves), shares: metric(p.shares), follows: metric(p.follows),
+    note: str(p.note),
+    updatedAt: isNum(p.updatedAt) ? p.updatedAt : at,
+    ...(Array.isArray(p.tags) ? { tags: p.tags.filter((t): t is string => typeof t === 'string') } : {}),
+  }];
+}
 
 /** Keeps a work loaded from storage or a file in the shape the app expects (20 cards: cover, 18 body, outro). */
 export function normalizeWork(w: Omit<Partial<Work>, 'cards'> & { cards?: Partial<Card>[] }, d: WorkDefaults): Work {
@@ -352,7 +386,9 @@ export function normalizeWork(w: Omit<Partial<Work>, 'cards'> & { cards?: Partia
   }
   if (out.thumb !== undefined && !isImageData(out.thumb)) delete out.thumb;
   if (out.style.refImage !== undefined && !isImageData(out.style.refImage)) { out.style = { ...out.style }; delete out.style.refImage; }
-  if (out.brand?.logo !== undefined && !isImageData(out.brand.logo)) { out.brand = { ...out.brand }; delete out.brand.logo; }
+  // the watermark and the posting log fill the fields of their dialogs: numbers must be numbers, choices one of the choices
+  if (out.brand !== undefined) { const b = cleanBrand(out.brand); if (b) out.brand = b; else delete out.brand; }
+  if (out.posts !== undefined) { if (Array.isArray(out.posts)) out.posts = out.posts.flatMap(cleanPost); else delete out.posts; }
   if (out.finished && !(Array.isArray(out.finished.images) && out.finished.images.every(isImageData))) delete out.finished;
   const t = out.customTheme;
   if (t && !(Array.isArray(t.bg) && t.bg.length === 2 && [...t.bg, t.text, t.accent].every((x) => typeof x === 'string' && isHex(x)))) {

@@ -44,7 +44,7 @@ export function openThemeEditor(app: App, editId?: string): void {
     bg: [...base.bg] as [string, string], text: base.text, accent: base.accent, font: base.font, deco: base.deco, light: base.light,
   };
   const fonts = FONT_CHOICES.filter((f) => f.value !== 'auto');
-  const color = (id: string, label: string, v: string) => `<div class="field color-field"><label for="${id}">${label}</label><div class="color-line"><input type="color" id="${id}" value="${v}"><input class="input mono" data-for="${id}" value="${v}" maxlength="7" spellcheck="false"></div></div>`;
+  const color = (id: string, label: string, v: string) => `<div class="field color-field"><label for="${id}">${label}</label><div class="color-line"><input type="color" id="${id}" value="${esc(v)}"><input class="input mono" data-for="${id}" value="${esc(v)}" maxlength="7" spellcheck="false"></div></div>`;
   openModal(`
     <div class="panel-head"><h2>${existing ? '테마 고치기' : '내 테마 만들기'}</h2>${CLOSE}</div>
     <div class="theme-edit">
@@ -160,8 +160,8 @@ export function openBrandEditor(app: App): void {
           <div class="field"><label for="brScope">넣을 카드</label><select class="input" id="brScope">${(Object.keys(BRAND_SCOPE_NAME) as Brand['scope'][]).map((k) => `<option value="${k}" ${k === draft.scope ? 'selected' : ''}>${BRAND_SCOPE_NAME[k]}</option>`).join('')}</select></div>
         </div>
         <div class="row two">
-          <div class="field"><label for="brSize">크기 <span id="brSizeV"></span></label><input type="range" id="brSize" min="6" max="24" step="1" value="${draft.size}"></div>
-          <div class="field"><label for="brOpacity">진하기 <span id="brOpacityV"></span></label><input type="range" id="brOpacity" min="0.3" max="1" step="0.05" value="${draft.opacity}"></div>
+          <div class="field"><label for="brSize">크기 <span id="brSizeV"></span></label><input type="range" id="brSize" min="6" max="24" step="1" value="${esc(draft.size)}"></div>
+          <div class="field"><label for="brOpacity">진하기 <span id="brOpacityV"></span></label><input type="range" id="brOpacity" min="0.3" max="1" step="0.05" value="${esc(draft.opacity)}"></div>
         </div>
       </div>
     </div>
