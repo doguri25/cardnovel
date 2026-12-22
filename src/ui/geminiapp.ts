@@ -143,14 +143,15 @@ export function openGeminiHelper(app: App, deps: GeminiDeps): void {
     if (app.work().id !== w0.id) { status('다른 작품이 열려 그림을 넣지 않았어요. 도우미를 다시 열어 주세요.', 'error'); return; }
     if (t === 'ref') {
       await deps.setRef(url);
-      target = missing()[0] ?? null;
+      // a card the writer picked while the picture was being made smaller stays marked
+      if (target === 'ref') target = missing()[0] ?? null;
       repaintList();
       status('인물 기준 그림을 넣었어요.');
       return;
     }
     status(`${where(t)}에 넣는 중…`, 'busy');
     if (!(await deps.setPicture(t, url))) { status(`${where(t)}에 넣지 못했어요.`, 'error'); return; }
-    target = nextMissing(t);
+    if (target === t) target = nextMissing(t); // same: ▶ stays where the writer moved it meanwhile
     repaintList();
     status(`${where(t)}에 넣었어요.${target !== null && target !== t ? ` 다음 그림은 ${where(target)}에 들어가요.` : ''}`);
   };
@@ -186,7 +187,12 @@ export function openGeminiHelper(app: App, deps: GeminiDeps): void {
     if (app.work().id !== w0.id) { status('다른 작품이 열려 그림을 넣지 않았어요.', 'error'); return; }
     status(`${chosen.length}장을 넣는 중…`, 'busy');
     let ok = 0;
-    for (const r of chosen) if (await deps.setPicture(r.index, await readFile(r.file).catch(() => ''))) ok++;
+    for (const r of chosen) {
+      const url = await readFile(r.file).catch(() => '');
+      // the helper may be closed and another work opened meanwhile: the rest must not go on its cards by number
+      if (app.work().id !== w0.id) { endReview(); toast(`작품이 바뀌어 그림 넣기를 멈췄어요. 그때까지 ${ok}장은 원래 작품에 넣었어요.`); return; }
+      if (await deps.setPicture(r.index, url)) ok++;
+    }
     endReview();
     target = missing()[0] ?? null;
     paint();
