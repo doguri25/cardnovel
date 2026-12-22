@@ -303,13 +303,20 @@ const NOT_A_NAME = new Set(['The', 'An', 'Mr', 'Mrs', 'Ms', 'Miss', 'Dr', 'Offic
  *  and the character notes that name no one, which always go along. */
 export function scenePeople(w: Work, scene: string): { people: { name: string; desc: string }[]; general: string } {
   const { named, general } = parseCharacters(w.style.characters);
-  // names are capitalised: matching case keeps "the" or "bus" in a scene from naming "The Driver" or "Bus Driver"
-  const has = (name: string) => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`).test(scene);
-  // any word of a name finds them ("Minho" for "Kim Minho"), unless another person has it too (a shared surname)
+  const has = (name: string, flags = '') => new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, flags).test(scene);
   const words = (name: string) => name.split(' ').filter((t) => !NOT_A_NAME.has(t));
+  // the name without its leading article or title: "Driver" for "The Driver", "Han" for "Detective Han"
+  const core = (name: string) => { const ws = name.split(' '); while (ws.length > 1 && NOT_A_NAME.has(ws[0])) ws.shift(); return ws.join(' '); };
   const owners = new Map<string, number>();
   for (const p of named) for (const t of new Set(words(p.name))) owners.set(t, (owners.get(t) ?? 0) + 1);
-  const who = named.filter((p) => has(p.name) || words(p.name).some((t) => owners.get(t) === 1 && has(t)));
+  const who = named.filter((p) => {
+    const c = core(p.name);
+    // the whole name, or the role without its article (when no one else has it), in any case: "the driver", "the bus driver"
+    if (has(p.name, 'i') || ((c.includes(' ') || owners.get(c) === 1) && has(c, 'i'))) return true;
+    // any one word of a name finds them ("Minho" for "Kim Minho"), unless another person has it too (a shared surname);
+    // capitalised, so "the" or "bus" in a scene does not name "The Driver" or "Bus Driver"
+    return words(p.name).some((t) => owners.get(t) === 1 && has(t));
+  });
   return { people: who.length ? who : named.length === 1 ? named : [], general };
 }
 
