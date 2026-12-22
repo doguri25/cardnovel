@@ -156,11 +156,13 @@ export const backupName = (w: Work): string =>
 
 /** Writes one work (create or update) with a resumable upload: works with pictures can be larger than 5 MB. */
 export async function uploadWork(w: Work, existing: DriveFile | null): Promise<DriveFile> {
+  // the save this upload carries: the open work may be edited (and its time moved on) while the body goes up
+  const at = w.updatedAt || 0;
   const body = JSON.stringify({ app: 'cardnovel', version: 1, work: w });
   const meta: Record<string, unknown> = {
     name: backupName(w),
     mimeType: 'application/json',
-    appProperties: { app: 'cardnovel', cardnovelId: w.id, updatedAt: String(w.updatedAt || 0), series: (w.series || '').slice(0, 60), episode: String(w.episode || '') },
+    appProperties: { app: 'cardnovel', cardnovelId: w.id, updatedAt: String(at), series: (w.series || '').slice(0, 60), episode: String(w.episode || '') },
   };
   if (!existing) meta.parents = [await ensureFolder()];
   const params = `uploadType=resumable&fields=${encodeURIComponent(FIELDS)}`;
@@ -178,7 +180,7 @@ export async function uploadWork(w: Work, existing: DriveFile | null): Promise<D
     throw new DriveError('network');
   }
   if (!res.ok) throw new DriveError(res.status === 403 ? 'quota' : 'upstream', `${res.status}`);
-  await markSynced(w.id, w.updatedAt || 0);
+  await markSynced(w.id, at);
   return (await res.json()) as DriveFile;
 }
 

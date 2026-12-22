@@ -199,9 +199,12 @@ export async function openRestore(app: App, deps: DriveDeps, files: DriveFile[])
 
 /* ---------- continue where you left off: compare with Drive when the app opens or comes back ---------- */
 interface BarAction { label: string; primary?: boolean; run: () => void | Promise<void> }
-function showBar(msg: string, actions: BarAction[]) {
+/** the work the bar is about ('' when it is about all works) */
+let barWork = '';
+function showBar(msg: string, actions: BarAction[], workId = '') {
   const bar = document.getElementById('syncBar');
   if (!bar) return;
+  barWork = workId;
   bar.hidden = false;
   bar.innerHTML = `<span>${esc(msg)}</span>${actions.map((a, i) => `<button class="btn small ${a.primary ? 'primary' : ''}" type="button" data-i="${i}">${esc(a.label)}</button>`).join('')}<button class="btn icon" type="button" data-close aria-label="닫기"><svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg></button>`;
   bar.onclick = async (e) => {
@@ -213,6 +216,8 @@ function showBar(msg: string, actions: BarAction[]) {
   };
 }
 export function hideBar(): void { const bar = document.getElementById('syncBar'); if (bar) { bar.hidden = true; bar.innerHTML = ''; } }
+/** Another work was opened: a bar about one work ("이 작품…") no longer means the open one. */
+export function workOpened(id: string): void { if (barWork && barWork !== id) hideBar(); }
 
 const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.round(m / 60)}시간 전` : fmtDate(t); };
 
@@ -245,13 +250,16 @@ export async function syncCheck(app: App, deps: DriveDeps, quiet = false): Promi
       toast(`다른 기기에서 ${ago(driveTime(f))} 고친 최신본으로 이어서 열었어요. 이전 상태는 버전 기록에 있어요.`, 6000);
     } else if (f && plan.current !== 'none') {
       const both = plan.current === 'ask';
+      // the bar is about the work open when the check began; another work may be open by the time it is clicked
+      const stale = () => app.work().id !== cur.id;
       showBar(both ? `이 작품을 이 기기와 다른 기기에서 모두 고쳤어요. 드라이브 쪽은 ${ago(driveTime(f))} 저장.` : `드라이브에 이 작품의 더 최신본이 있어요 (${ago(driveTime(f))} 저장).`, [
-        { label: '드라이브 것 열기', primary: true, run: async () => { try { await takeDriveCopy(app, deps, f, true); toast('드라이브의 최신본을 열었어요. 이전 상태는 버전 기록에 있어요.'); } catch (e) { toast(driveMessage(e)); } } },
+        { label: '드라이브 것 열기', primary: true, run: async () => { if (stale()) return; try { await takeDriveCopy(app, deps, f, true); toast('드라이브의 최신본을 열었어요. 이전 상태는 버전 기록에 있어요.'); } catch (e) { toast(driveMessage(e)); } } },
         { label: '이 기기 것 유지', run: async () => {
+          if (stale()) return;
           // this device's copy becomes the newest: save it now and put it on Drive
           try { app.save(); await app.flush(); await uploadWork(app.work(), f); toast('이 기기 것을 드라이브에 올려 맞췄어요.'); } catch (e) { toast(driveMessage(e)); }
         } },
-      ]);
+      ], cur.id);
     } else if (plan.onlyOnDrive.length || plan.conflicts.length) {
       const n = plan.onlyOnDrive.length, c = plan.conflicts.length;
       if (!quiet || n) {

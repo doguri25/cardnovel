@@ -13,11 +13,12 @@ export function checkDeckUrl(raw: unknown): string {
   return u.toString();
 }
 
-/** Export download links come from Canva's own hosts. */
+/** Export download links come from Canva's own hosts (export-download.canva.com, document-export.canva.com).
+ *  Not any S3 bucket, CloudFront distribution or canva-something.com: anyone can have one of those. */
 export function checkExportUrl(raw: unknown): string {
   let u: URL;
   try { u = new URL(String(raw ?? '')); } catch { throw new HttpError(400, 'bad_url'); }
-  if (u.protocol !== 'https:' || !/(^|\.)canva\.com$|(^|\.)canva-[a-z0-9-]+\.com$|\.amazonaws\.com$|\.cloudfront\.net$/.test(u.hostname)) {
+  if (u.protocol !== 'https:' || !/(^|\.)canva\.com$/.test(u.hostname)) {
     throw new HttpError(400, 'bad_url', `unexpected host ${u.hostname}`);
   }
   return u.toString();
