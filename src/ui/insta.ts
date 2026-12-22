@@ -126,5 +126,5 @@ export async function openInstaPreview(app: App): Promise<void> {
   const others = (await works.all()).filter((x) => x.id !== w.id && x.thumb).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 11);
   if (closed) return;
   $('igPostCount').textContent = `게시물 ${others.length + 1}`;
-  $('igGrid').innerHTML = [`<img alt="이번 표지" class="new" src="${urls[0]}">`, ...others.map((x) => `<img alt="" src="${x.thumb}">`)].join('');
+  $('igGrid').innerHTML = [`<img alt="이번 표지" class="new" src="${urls[0]}">`, ...others.map((x) => `<img alt="" src="${esc(x.thumb)}">`)].join('');
 }

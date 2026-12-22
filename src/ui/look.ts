@@ -185,7 +185,7 @@ export function openBrandEditor(app: App): void {
         q('#brOpacityV').textContent = `${Math.round(draft.opacity * 100)}%`;
         box.querySelectorAll<HTMLButtonElement>('#brKind button').forEach((b) => b.classList.toggle('active', b.dataset.v === draft.kind));
         q('#brLogoLine').hidden = draft.kind !== 'logo';
-        q('#brLogoPic').innerHTML = draft.logo ? `<img alt="로고" src="${draft.logo}">` : '<span>로고 없음</span>';
+        q('#brLogoPic').innerHTML = draft.logo ? `<img alt="로고" src="${esc(draft.logo)}">` : '<span>로고 없음</span>';
         draw();
       };
       box.querySelectorAll<HTMLButtonElement>('#brKind button').forEach((b) => b.addEventListener('click', () => { draft.kind = b.dataset.v as Brand['kind']; sync(); }));

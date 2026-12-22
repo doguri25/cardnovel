@@ -122,12 +122,15 @@ export function splitManuscript(text: string): SplitResult {
   const { blocks } = parseManuscript(text);
   let title = '', hook = '', outro = '';
   const mid: { label: string; text: string }[] = [];
+  // the last page is the last 「마지막」 block with words in it: a closing 「끝.」 adds nothing,
+  // and an 에필로그 before the last page is a page of the story
+  const lastAt = blocks.reduce((k, b, i) => (b.type === 'last' && (b.head.trim() || b.text.trim()) ? i : k), -1);
   blocks.forEach((b, i) => {
     if (b.type === 'cover' && i === 0) {
       const ls = b.text.split('\n').map((s) => s.trim()).filter(Boolean);
       title = b.head.trim() || ls.shift() || '';
       hook = ls.join(' ');
-    } else if (b.type === 'last') {
+    } else if (i === lastAt) {
       outro = [b.head.trim(), b.text.trim()].filter(Boolean).join('\n');
     } else if (b.text.trim() || b.head.trim()) {
       mid.push({ label: b.head.trim(), text: b.text.trim() });
