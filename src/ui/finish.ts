@@ -1,11 +1,16 @@
 // 「Canva에서 마감」: send the 20 cards to Canva as one editable design, then bring the finished pages back.
 import type { App } from '../app';
+import type { Work } from '../model';
 import { canvaMessage, canvaStatus, CanvaError } from '../canva';
 import { saveVersion } from '../versions';
 import { isStaleChunkError, newVersionReady } from './update';
 import { $, confirmBox, fmtDate, setStatus, toast } from './dom';
 
-export interface FinishDeps { login(): Promise<void>; refreshAll(): void }
+export interface FinishDeps {
+  login(): Promise<void>; refreshAll(): void;
+  /** the finished pages came in: the app's other windows (the one that sent the work to Canva) must take them too */
+  pulled(w: Work): void;
+}
 
 /** The design's edit address when it is a Canva page (https on canva.com); anything else from a work file is not linked. */
 export function canvaEditLink(url: string | undefined): string | null {
@@ -102,6 +107,7 @@ export async function pullFinished(app: App, deps: FinishDeps, designId: string)
     await saveVersion(w, 'canva').catch(() => undefined);
     w.finished = { designId, editUrl: w.finished?.editUrl, images: images.slice(0, w.cards.length), at: Date.now(), on: true };
     app.save(); renderFinishBox(app); deps.refreshAll();
+    deps.pulled(w);
     setStatus(st(), images.length === w.cards.length ? `마감본 ${images.length}장을 넣었어요.` : `마감본 ${images.length}장을 넣었어요. 카드는 ${w.cards.length}장이라 ${images.length < w.cards.length ? '모자란 카드는 원래 카드로' : '남는 쪽은 빼고'} 써요.`);
     toast('Canva 마감본을 넣었어요. 저장·공유·영상에 마감본이 쓰여요.');
   } catch (err) {

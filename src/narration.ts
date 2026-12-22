@@ -101,13 +101,16 @@ export async function narrate(w: Work, v: Voice, readOutro: boolean, progress: (
   const script = narrationScript(w, readOutro);
   const out: (AudioBuffer | null)[] = script.map(() => null);
   const todo = script.map((t, i) => ({ t, i })).filter((x) => x.t);
-  let done = 0, next = 0;
+  let done = 0, next = 0, failed = false;
   progress(0, todo.length);
   const worker = async () => {
-    while (next < todo.length) {
+    // once one card fails the whole run has failed: the other workers ask for no more cards (each one costs)
+    // and report no progress over the error the caller shows
+    while (next < todo.length && !failed) {
       const { t, i } = todo[next++];
       if (signal?.aborted) throw new AiError('cancelled');
-      out[i] = await speak(v, t, signal);
+      try { out[i] = await speak(v, t, signal); } catch (e) { failed = true; throw e; }
+      if (failed) return;
       progress(++done, todo.length);
     }
   };

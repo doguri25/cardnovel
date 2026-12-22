@@ -210,7 +210,9 @@ function startAutoUpdate() {
     e.preventDefault();
     const { file } = pending;
     pending = null;
-    void install(file, false).then((done) => { if (!done) app.quit(); });
+    // an install that fails (an AppImage in a folder this user cannot write to) must still let the app quit:
+    // its window is gone, and starting the app again would only reach this invisible process
+    void install(file, false).catch(() => { installing = false; return false; }).then((done) => { if (!done) app.quit(); });
   });
 }
 

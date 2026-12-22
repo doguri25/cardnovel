@@ -38,7 +38,7 @@ import { monthTotal, onUsageEvent, openUsage, renderUsagePill } from './ui/usage
 import { money } from './usage';
 import { makeShareLink, openShareList, type ShareDeps } from './ui/share';
 import { shareStatus } from './share';
-import { afterLocalSave, renderDriveBox, startDriveSync, type DriveDeps } from './ui/drive';
+import { afterLocalSave, renderDriveBox, startDriveSync, workOpened, type DriveDeps } from './ui/drive';
 import { CANVA_MESSAGES, CANVA_STOP, CanvaError, canvaLogin, canvaLogout, canvaMessage, canvaState, canvaStatus, canvaUsage, CANVA_USAGE_HELP, createDesign, exportDesign, parseCanvaState, pictureForCanva, pictureMessage, readLanding } from './canva';
 
 declare const __BUILD__: string;
@@ -94,7 +94,10 @@ const app: App = {
   openCaption: () => openCaptionHelper(),
 };
 const shareDeps: ShareDeps = { key: () => settings.shareKey };
-const finishDeps: FinishDeps = { login: () => goCanvaLogin(), refreshAll: () => { buildCardList(); scheduleRender(); } };
+const finishDeps: FinishDeps = {
+  login: () => goCanvaLogin(), refreshAll: () => { buildCardList(); scheduleRender(); },
+  pulled: (w) => { if (w.finished) broadcast({ type: 'canva-finished', workId: w.id, finished: w.finished }); },
+};
 const driveDeps: DriveDeps = { clientId: () => settings.googleClientId || DEFAULT_GOOGLE_CLIENT_ID, defaults: () => defaults(), reopenLibrary: () => void openLibrary() };
 let reviewTimer = 0;
 const scheduleReview = () => { clearTimeout(reviewTimer); reviewTimer = window.setTimeout(() => { renderReview(app); renderProof(app); }, 700); };
@@ -243,6 +246,7 @@ async function makeThumb(w: Work): Promise<string> {
 async function switchTo(next: Work): Promise<void> {
   for (let k = 0; dirty && k < 3; k++) { clearTimeout(persistTimer); await persist(true); }
   work = next;
+  workOpened(next.id);
 }
 window.addEventListener('beforeunload', () => { if (dirty) { clearTimeout(persistTimer); void persist(false); } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) { clearTimeout(persistTimer); void persist(false); } });
@@ -2100,7 +2104,8 @@ function wireSplitter() {
 /* ================= Canva ================= */
 const channel: BroadcastChannel | null = 'BroadcastChannel' in window ? new BroadcastChannel('cardnovel') : null;
 interface CanvaImageMsg { type: 'canva-image'; workId: string; cardId: string; img: string }
-const broadcast = (m: CanvaImageMsg) => { try { channel?.postMessage(m); } catch { /* another tab is optional */ } };
+interface CanvaFinishedMsg { type: 'canva-finished'; workId: string; finished: NonNullable<Work['finished']> }
+const broadcast = (m: CanvaImageMsg | CanvaFinishedMsg) => { try { channel?.postMessage(m); } catch { /* another tab is optional */ } };
 
 async function renderCanvaStatus() {
   const st = $('artStatus');
@@ -2212,6 +2217,15 @@ channel?.addEventListener('message', (e: MessageEvent<CanvaImageMsg>) => {
   save(); refreshRow(i); scheduleRender();
   toast(`${i + 1}번 카드에 Canva 그림이 들어왔어요.`);
 });
+/** Another window (the one Canva's Return opened) brought back this work's 마감본: without it, this window's next save
+ *  would write its older copy over the stored pages. */
+channel?.addEventListener('message', (e: MessageEvent<CanvaFinishedMsg>) => {
+  const m = e.data;
+  if (m?.type !== 'canva-finished' || m.workId !== work.id) return;
+  work.finished = m.finished;
+  save(); renderFinishBox(app); finishDeps.refreshAll();
+  toast('다른 창에서 가져온 Canva 마감본이 들어왔어요.');
+});
 
 /** Landing back from Canva: after sign-in (?canva=connected), or from the editor's Return button (?canva=return). */
 async function handleCanvaLanding() {
@@ -2239,6 +2253,8 @@ async function handleCanvaLanding() {
     if (other) { work = normalizeWork(other, defaults()); current = 0; undoStack.length = 0; $<HTMLButtonElement>('btnUndo').disabled = true; await kv.set('currentId', work.id); renderAllUI(); }
   }
   if (target?.cardId === 'finish' && l.design) {
+    // the pages belong only to the work that was sent; this browser may not have it (another browser, the Home-Screen app, the trash)
+    if (target.workId !== work.id) { toast('Canva 마감본의 작품이 이 브라우저에 없어요. 그 작품을 Canva로 보낸 브라우저에서 「마감본 가져오기」를 눌러 주세요.', 7000); return; }
     $('finishBox').scrollIntoView({ block: 'center' });
     await pullFinished(app, finishDeps, l.design);
     return;
