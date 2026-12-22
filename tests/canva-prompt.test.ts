@@ -62,7 +62,7 @@ describe('the Canva AI prompt', () => {
 
   it('a card without a scene uses its own words; a lone character goes along even when not named', () => {
     const w = work();
-    expect(canvaPrompt(w, 5).split('\n')[0]).toBe('A moment from a Korean short story: 아무도 내리지 않았다.');
+    expect(canvaPrompt(w, 5).split('\n')[0]).toBe('A moment from a short story: 아무도 내리지 않았다.');
     w.style.characters = 'Minho: a bus driver in his 40s, short black hair.';
     w.cards[6].scene = 'The driver stops the bus at the last stop, hands on the wheel.';
     expect(canvaPrompt(w, 6)).toContain('Minho: a bus driver in his 40s');

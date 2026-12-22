@@ -360,6 +360,7 @@ const cardsSig = (cards: Card[]): string => {
   return (h >>> 0).toString(36);
 };
 export const textSig = (w: Work): string => cardsSig(w.cards);
-/** The words 연출 정리 reads (every card but the last): it is due again only when these change. */
-export const directionSig = (w: Work): string => cardsSig(w.cards.filter((c) => c.kind !== 'outro'));
+/** The words 연출 정리 reads (every card but the last; of a body card only its words, not its 소제목 or speaker):
+ *  it is due again only when these change. */
+export const directionSig = (w: Work): string => cardsSig(w.cards.filter((c) => c.kind !== 'outro').map((c) => (c.kind === 'cover' ? c : { ...c, title: '' })));
 export const countChars = (s: string): number => stripMarks(s || '').replace(/\s/g, '').length;
