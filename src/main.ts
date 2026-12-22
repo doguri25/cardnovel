@@ -898,7 +898,7 @@ async function ensureScenes(indices: number[], signal?: AbortSignal, w: Work = w
       // onto the open copy of the work, or its stored one, when another work or another copy was opened meanwhile
       await changeCards(w, (find) => ids.forEach((id) => {
         const c = find(id), from = w.cards.find((x) => x.id === id);
-        if (c && from && c !== from && c.scene === sent.get(id) && !(c.sceneByWriter && !sceneStale(c))) { c.scene = from.scene; c.sceneFor = from.sceneFor; }
+        if (c && from && c !== from && c.scene === sent.get(id) && !(c.sceneByWriter && !sceneStale(c))) { c.scene = from.scene; c.sceneFor = from.sceneFor; delete c.sceneByWriter; }
       }));
       ids.forEach((id) => refreshCardRow(w, id));
     }
@@ -1018,7 +1018,8 @@ async function drawAll() {
   await Promise.all(Array.from({ length: ai.provider === 'canvaai' ? 3 : 2 }, worker));
   if (artCtl === ctl) artCtl = null;
   $('btnArtStop').hidden = true;
-  $<HTMLButtonElement>('btnArtAll').disabled = false;
+  // back on only for a picture AI that draws by itself: the writer may have switched to 올리기 or Canva meanwhile
+  { const p = work.imageAI.provider; $<HTMLButtonElement>('btnArtAll').disabled = p === 'canva' || p === 'upload' || !online(); }
   const keptNote = kept.size ? ` 그리는 동안 직접 넣은 ${kept.size}장은 그대로 두었어요.` : '';
   if (signal.aborted) setStatus($('artStatus'), `중단했어요. ${done}장은 넣었습니다.${keptNote}`);
   else if (!open()) setStatus($('artStatus'), `작품이 바뀌어 그리기를 멈췄어요. 그때까지 그린 ${done}장은 원래 작품에 넣었어요.`);
@@ -1631,7 +1632,9 @@ async function openLibrary() {
         tools.classList.toggle('dim', showTrash);
         list.innerHTML = showTrash ? await trashHTML() : listHTML();
         const n = (await listTrash()).length;
-        box.querySelector('#trashCount')!.textContent = n ? ` ${n}` : '';
+        // the library may have closed while the trash was read (「다음 회 만들기」, opening a work)
+        const count = box.querySelector('#trashCount');
+        if (count) count.textContent = n ? ` ${n}` : '';
       };
       void paint();
       box.querySelector('[data-a="close"]')!.addEventListener('click', close);

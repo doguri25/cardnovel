@@ -66,7 +66,8 @@ export async function openBible(app: App): Promise<void> {
     box.querySelector('.scroll')!.scrollTop = scroll;
     bind();
   };
-  const status = (m: string, k: '' | 'busy' | 'error' = '') => setStatus(box.querySelector<HTMLElement>('#bibleStatus')!, m, k);
+  // an AI request that ends after the 설정집 closed has no status line to write to
+  const status = (m: string, k: '' | 'busy' | 'error' = '') => { const el = box.querySelector<HTMLElement>('#bibleStatus'); if (el) setStatus(el, m, k); };
   const persist = async () => {
     b.updatedAt = Date.now();
     await saveBible(b);

@@ -286,6 +286,31 @@ describe('work that finishes after its dialog closed', () => {
   });
 });
 
+describe('설정집 AI work that finishes after it closed', () => {
+  it('「AI로 채우기」 still running when the 설정집 closes ends quietly, with no error', async () => {
+    const w = storyWork('BQ');
+    w.series = 'BQ 시리즈';
+    await openFromLibrary(w);
+    const g = gate();
+    let asked = false;
+    hooks.generateJSON = async () => { asked = true; await g.wait; throw new AiError('rate_limited'); };
+    const errors: unknown[] = [];
+    const onErr = (e: unknown) => { errors.push(e); };
+    process.on('unhandledRejection', onErr);
+    try {
+      el('btnBible').click();
+      await until(() => !!document.querySelector('#modal #bibleRules'));
+      document.querySelector<HTMLButtonElement>('#modal [data-a="fill"]')!.click();
+      await until(() => asked);
+      document.querySelector<HTMLButtonElement>('#modal [data-a="close"]')!.click();
+      await until(() => el('modal').hidden);
+      g.open();
+      await sleep(200);
+      expect(errors).toEqual([]);
+    } finally { process.off('unhandledRejection', onErr); hooks.generateJSON = null; }
+  });
+});
+
 /* ================= #26 the 설정집 asks however it is closed ================= */
 describe('#26 the 설정집 asks before unsaved entries go, however it is closed', () => {
   const openBibleWith = async (w: Work, name: string) => {

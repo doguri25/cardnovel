@@ -207,6 +207,46 @@ describe('모든 그림 그리기 when the picture AI is changed while it runs',
   });
 });
 
+describe('모든 그림 그리기 ending after the picture AI was switched to one that cannot draw', () => {
+  it('leaves the button off for 올리기', async () => {
+    await openFromLibrary(storyWork('OFF'));
+    const g = gate();
+    hooks.drawCard = async () => { await g.wait; return { svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' }; };
+    try {
+      el<HTMLButtonElement>('btnArtAll').click();
+      await until(() => drawing());
+      setImageProvider('upload');
+      g.open();
+      await until(() => !drawing(), 15000);
+      expect(el<HTMLButtonElement>('btnArtAll').disabled).toBe(true);
+    } finally { hooks.drawCard = null; setImageProvider('claude'); }
+  });
+});
+
+describe('a scene rewritten for a copy of the work opened meanwhile', () => {
+  it('is the AI\'s now, not marked as the writer\'s', async () => {
+    const w = storyWork('SB');
+    w.cards[5].scene = 'Writer scene from before.';
+    w.cards[5].sceneFor = '완전히 다른 예전 글이었다. 그때는 바다가 배경이었고 아무도 없었다.';
+    w.cards[5].sceneByWriter = true; // typed, but the words changed a lot since: stale
+    const A = await openFromLibrary(w);
+    const g = gate();
+    let asked = false;
+    hooks.generateJSON = async (req) => { if (req.tag !== 'scene') throw new AiError('empty'); asked = true; await g.wait; return { scenes: [{ card: 6, scene: 'AI scene for 6' }] }; };
+    hooks.drawCard = async () => ({ svg: '<svg xmlns="http://www.w3.org/2000/svg"/>' });
+    try {
+      row(5).querySelector<HTMLButtonElement>('[data-act="ai"]')!.click();
+      await until(() => asked);
+      await openFromLibrary(storyWork('SB-other'));
+      await sleep(1200);
+      await openFromLibrary((await store.works.get(A.id))!); // the same work again: a new copy
+      g.open();
+      await until(() => cur().cards[5].scene === 'AI scene for 6');
+      expect(cur().cards[5].sceneByWriter).toBeFalsy();
+    } finally { hooks.generateJSON = null; hooks.drawCard = null; }
+  });
+});
+
 /* ================= 10 ================= */
 describe('그리기 on one card while the writer puts a picture on it', () => {
   it('keeps the picture the writer put there, and says so', async () => {
