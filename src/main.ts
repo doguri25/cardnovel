@@ -116,15 +116,18 @@ function renderStepStatus() {
 
 /* ================= undo (text and order, last 20 steps) ================= */
 // a scene goes back with the words it was written for and whose it was; directedFor tells a step from before a 연출 정리
-interface Snap { order: string[]; fields: Record<string, Pick<Card, 'label' | 'showLabel' | 'title' | 'text' | 'scene' | 'sceneFor' | 'sceneByWriter' | 'accent'>>; outroKind: OutroKind; caption: string; hashtags: string[]; directedFor?: string }
+// `looks`: only on the step a 연출 정리 pushes, which may rewrite them (other steps leave looks typed since alone)
+interface Snap { order: string[]; fields: Record<string, Pick<Card, 'label' | 'showLabel' | 'title' | 'text' | 'scene' | 'sceneFor' | 'sceneByWriter' | 'accent'>>; outroKind: OutroKind; caption: string; hashtags: string[]; directedFor?: string; looks?: Pick<Work['style'], 'characters' | 'charactersByWriter'> }
 const undoStack: Snap[] = [];
-function snapshot(): Snap {
+function snapshot(looks = false): Snap {
   const fields: Snap['fields'] = {};
   work.cards.forEach((c) => { fields[c.id] = { label: c.label, showLabel: c.showLabel, title: c.title, text: c.text, scene: c.scene, sceneFor: c.sceneFor, sceneByWriter: c.sceneByWriter, accent: c.accent }; });
-  return { order: work.cards.map((c) => c.id), fields, outroKind: work.outroKind, caption: work.caption, hashtags: [...work.hashtags], directedFor: work.style.directedFor };
+  const s: Snap = { order: work.cards.map((c) => c.id), fields, outroKind: work.outroKind, caption: work.caption, hashtags: [...work.hashtags], directedFor: work.style.directedFor };
+  if (looks) s.looks = { characters: work.style.characters, charactersByWriter: work.style.charactersByWriter };
+  return s;
 }
-function pushUndo() {
-  undoStack.push(snapshot());
+function pushUndo(looks = false) {
+  undoStack.push(snapshot(looks));
   if (undoStack.length > 20) undoStack.shift();
   $<HTMLButtonElement>('btnUndo').disabled = false;
 }
@@ -150,6 +153,12 @@ function undo() {
   work.cards.forEach((c) => Object.assign(c, s.fields[c.id]));
   // the scenes from before a 연출 정리 are back: it is due again
   if (s.directedFor !== work.style.directedFor) delete work.style.directedFor;
+  // and so are the people's looks it replaced (and whose they were: the writer's, the AI's, or from before the flag)
+  if (s.looks) {
+    work.style.characters = s.looks.characters;
+    if (s.looks.charactersByWriter === undefined) delete work.style.charactersByWriter;
+    else work.style.charactersByWriter = s.looks.charactersByWriter;
+  }
   work.outroKind = s.outroKind;
   work.caption = s.caption;
   work.hashtags = [...s.hashtags];
@@ -680,8 +689,10 @@ async function onCardAction(act: string, i: number) {
     // the scene is written once the writer said yes to the cost, with the card marked busy meanwhile
     const prepare = async () => {
       const k = w0.cards.findIndex((c) => c.id === id);
-      artBusy.add(id); refreshCardRow(w0, id);
-      try { if (k >= 0) await ensureScenes([k], undefined, w0); } finally { artBusy.delete(id); refreshCardRow(w0, id); }
+      // 「모든 그림 그리기」 may have started drawing this card while the cost question was open: its mark stays on
+      const mine = !artBusy.has(id);
+      if (mine) { artBusy.add(id); refreshCardRow(w0, id); }
+      try { if (k >= 0) await ensureScenes([k], undefined, w0); } finally { if (mine) { artBusy.delete(id); refreshCardRow(w0, id); } }
       // the card may have moved, or another work opened, while its scene was written
       return work === w0 ? work.cards.findIndex((c) => c.id === id) : -1;
     };
@@ -871,7 +882,7 @@ async function directOnce(w: Work, signal?: AbortSignal): Promise<boolean> {
     // onto the open copy of the work (the writer may have opened it again meanwhile), or else its stored copy
     let r = { scenes: 0, characters: false };
     // on the open work it is a step of its own: Ctrl+Z right after takes back just the direction
-    if (await changeWork(w, (t) => { if (t === work) pushUndo(); r = applyDirection(t, d); })) {
+    if (await changeWork(w, (t) => { if (t === work) pushUndo(true); r = applyDirection(t, d); })) {
       renderStyle(); buildCardList();
       setStatus($('artStatus'), `연출을 정리했어요: 장면 ${r.scenes}장${r.characters ? ', 인물 생김새' : ' (인물 생김새는 직접 쓰신 대로 두었어요)'}.`);
     }

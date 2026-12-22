@@ -5,7 +5,7 @@ import { aiMessage } from '../ai/providers';
 import { isEmptyBible, loadBible, mergeBible, saveBible, type SeriesBible } from '../bible';
 import { asPrev, previousEpisodes, seriesName } from '../series';
 import { works } from '../store';
-import { confirmBox, esc, openModal, setStatus, toast } from './dom';
+import { $, askBox, esc, openModal, setStatus, toast } from './dom';
 
 const X = '<svg viewBox="0 0 24 24"><path d="M18.3 5.7 12 12l6.3 6.3-1.4 1.4L10.6 13.4l-6.3 6.3-1.4-1.4L9.2 12 2.9 5.7l1.4-1.4 6.3 6.3 6.3-6.3z"/></svg>';
 const num = (i: number) => String(i + 1).padStart(2, '0');
@@ -99,15 +99,18 @@ export async function openBible(app: App): Promise<void> {
   };
   const tryClose = async () => {
     ctl?.abort();
-    if (dirty) {
-      close();
-      if (await confirmBox('설정집에 저장하지 않은 내용이 있어요. 저장할까요?', { ok: '저장', cancel: '버리기' })) { await persist(); toast('설정집을 저장했어요.'); }
-      return;
-    }
     close();
+    if (!dirty) return;
+    const save = await askBox('설정집에 저장하지 않은 내용이 있어요. 저장할까요?', { ok: '저장', cancel: '버리기' });
+    if (save === false) return; // 「버리기」
+    // closed without an answer (Esc, a click outside, Ctrl+K): back to the 설정집 with the entries still in it,
+    // or, when another dialog took the window meanwhile, kept by saving them; only 「버리기」 throws them away
+    if (save === null && $('modal').hidden) { show(); return; }
+    await persist();
+    toast('설정집을 저장했어요.');
   };
 
-  close = openModal('', {
+  const show = () => { close = openModal('', {
     size: 'wide',
     wire: (bx, c) => {
       box = bx;
@@ -188,5 +191,6 @@ export async function openBible(app: App): Promise<void> {
     onClose: () => ctl?.abort(),
     // Esc, a click outside and Ctrl+K ask about unsaved entries too, like the X
     onDismiss: tryClose,
-  });
+  }); };
+  show();
 }
